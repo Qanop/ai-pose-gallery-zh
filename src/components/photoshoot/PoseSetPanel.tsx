@@ -5,7 +5,7 @@ import { Field, Section } from '@/components/common/FormSection'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { poseName, t, term } from '@/i18n'
-import { burstJobs, depthJob, movePose, patchPose, patchSet, photoAspect, type PoseSet, removePose, setAllDepth, type Shot } from '@/lib/photoshoot'
+import { burstJobs, depthJob, describePose, movePose, patchPose, patchSet, photoAspect, type PoseSet, removePose, setAllDepth, type Shot } from '@/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
 import { loadImage } from '@/services/aiShared'
@@ -13,17 +13,19 @@ import { deleteSet, newSet, updatePhotoshoot } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { PoseItem } from '@/types/gallery'
 import { useQueue } from './useQueue'
+import type { StartJobs } from './useStartJobs'
 
 interface Props {
   sets: PoseSet[]
   set: PoseSet | null
   shots: Shot[]
   canShoot: boolean
+  start: StartJobs
   onZoom: (url: string) => void
 }
 
-export function PoseSetPanel({ sets, set, shots, canShoot, onZoom }: Props) {
-  const { recipe, apiConfig, safeMode, enqueueJobs } = useStudio()
+export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Props) {
+  const { recipe, safeMode } = useStudio()
   const { statesOf } = useQueue()
   const poses = set ? set.poses.filter((pose) => !safeMode || !isNsfwPose(pose)) : []
   const hidden = (set?.poses.length ?? 0) - poses.length
@@ -33,7 +35,7 @@ export function PoseSetPanel({ sets, set, shots, canShoot, onZoom }: Props) {
   const createDepth = async (pose: PoseItem) => {
     if (!set) return
     const { width, height } = await loadImage(pose.原图)
-    enqueueJobs([depthJob(set.id, pose, photoAspect(width, height), apiConfig)])
+    void start('pose', (config) => [depthJob(set.id, pose, photoAspect(width, height), config)])
   }
 
   return (
@@ -127,6 +129,19 @@ export function PoseSetPanel({ sets, set, shots, canShoot, onZoom }: Props) {
                   )}
                 </div>
                 <div className="truncate text-xs font-medium" title={poseName(pose)}>{poseName(pose)}{pose.角度 ? ` · ${term(pose.角度)}` : ''}</div>
+                {pose.source === 'custom' && (
+                  <Input
+                    value={pose.姿势说明 ?? ''}
+                    maxLength={200}
+                    className="h-7 px-2 text-xs"
+                    aria-label={t('姿势描述：{name}', { name: poseName(pose) })}
+                    placeholder={t('描述姿势，如：盘腿坐在地上')}
+                    onChange={(e) => {
+                      const value = e.target.value
+                      void updatePhotoshoot((state) => patchPose(state, set.id, pose.id, describePose(value, t('照片姿势'))))
+                    }}
+                  />
+                )}
                 {hasDepth ? (
                   <div className="inline-flex rounded-md bg-muted p-0.5 text-[11px]">
                     {[false, true].map((useDepth) => (
@@ -146,10 +161,10 @@ export function PoseSetPanel({ sets, set, shots, canShoot, onZoom }: Props) {
                     {depthStates.length > 0 ? <><LoaderCircleIcon className={cn(depthStates[0] === 'active' && 'animate-spin motion-reduce:animate-none')} />{t('深度图排队中')}</> : t('生成深度图')}
                   </Button>
                 )}
-                <div className="flex items-center gap-1">
+                <div className="flex flex-wrap items-center gap-1">
                   <Button size="icon-xs" variant="ghost" aria-label={t('前移')} disabled={i === 0} onClick={() => void updatePhotoshoot((state) => movePose(state, set.id, pose.id, -1))}><ArrowLeftIcon /></Button>
                   <Button size="icon-xs" variant="ghost" aria-label={t('后移')} disabled={i === poses.length - 1} onClick={() => void updatePhotoshoot((state) => movePose(state, set.id, pose.id, 1))}><ArrowRightIcon /></Button>
-                  <Button size="xs" variant="secondary" className="ml-auto" disabled={!canShoot} onClick={() => enqueueJobs(burstJobs({ recipe, config: apiConfig, set, poses: [pose], perPose: 1 }))}>
+                  <Button size="xs" variant="secondary" className="ml-auto" disabled={!canShoot} onClick={() => void start('shot', (config) => burstJobs({ recipe, config, set, poses: [pose], perPose: 1 }))}>
                     <CameraIcon />{taken ? t('补拍') : t('只拍这张')}
                   </Button>
                 </div>

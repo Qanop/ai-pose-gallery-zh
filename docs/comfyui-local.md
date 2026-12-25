@@ -26,6 +26,23 @@
 
 旧的 Qwen-Image 2.1 预设仍保留，但需要另行安装 2.1 模型；合成台在提交前会检测并列出缺失的模型文件。
 
+## 低显存方案：FLUX.2 klein 4B
+
+合成台的「工作流模板」可选 FLUX.2 klein 4B 三图合成 / 双图姿态迁移，只用内置节点（实测 ComfyUI 0.49.3）。
+
+| 用途 | 文件 | 目录 |
+| --- | --- | --- |
+| 扩散模型 | `flux-2-klein-4b-fp8.safetensors` | `models/diffusion_models` |
+| 文本编码器 | `qwen_3_4b_fp4_flux2.safetensors` | `models/text_encoders` |
+| VAE | `flux2-vae.safetensors` | `models/vae` |
+
+- 4 步、cfg=1。RTX 4050 Laptop（6 GB 显存）实测：三图合成约 28 秒，单图转白模约 14 秒。
+- 三张参考图都作为像素参考，姿势还原比较准确；手部、鞋袜和被遮挡的部分仍可能出错。
+- 写真连拍使用 FLUX.2 时，姿势图排在第一张（图1 姿势、图2 人物、图3 服装）。FLUX.2 以第一张图为底图修改；服装图在前时，坐姿容易变成服装图的站姿。
+- 照片转白模时只发送照片。同时发送画风示例图时，模型会照搬示例图的姿势。
+
+写真连拍与合成台的「检测」会在所选内置工作流缺模型时，自动改用已安装模型的同类工作流。
+
 ## 本地运行
 
 ```bash
@@ -39,6 +56,12 @@ corepack pnpm dev
 
 ```bash
 COMFYUI_URL=http://127.0.0.1:8188 corepack pnpm dev
+```
+
+ComfyUI 在局域网或 VPN 内的另一台电脑时同样走代理，页面里的地址仍填 `/comfy`（对方的 ComfyUI 需以 `--listen` 启动）：
+
+```bash
+COMFYUI_URL=http://<电脑地址>:8188 corepack pnpm dev
 ```
 
 直连（不经代理）时，ComfyUI 启动参数需要 `--enable-cors-header "<网页的来源>"`，该参数只能填一个来源。

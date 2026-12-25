@@ -1,21 +1,26 @@
-import { CheckIcon, ImagePlusIcon, LoaderCircleIcon, SparklesIcon, Trash2Icon, ZoomInIcon } from 'lucide-react'
+import { CheckIcon, ImagePlusIcon, LoaderCircleIcon, PlusIcon, SparklesIcon, Trash2Icon, ZoomInIcon } from 'lucide-react'
 import { type ChangeEvent, type DragEvent, useRef, useState } from 'react'
 import { Section } from '@/components/common/FormSection'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { t } from '@/i18n'
 import { toast } from '@/lib/notifications'
-import { activeSet, addPoses, createSet, customPose, depthJob, photoAspect, type PosePhoto, PROPOSAL_COUNTS, proposalJobs } from '@/lib/photoshoot'
+import { activeSet, addPoses, createSet, customPose, depthJob, photoAspect, type PosePhoto, FIRST_PROPOSALS, MORE_PROPOSALS, proposalJobs } from '@/lib/photoshoot'
+import { photoName, poseTitle } from '@/lib/poseDescription'
 import { cn } from '@/lib/utils'
 import { fileToDataUrl, loadImage } from '@/services/aiShared'
 import { updatePhotoshoot, updatePosePhotos, usePosePhotos } from '@/store/photoshootStore'
-import { useStudio } from '@/store/studioStore'
+import { PoseDescription } from './PoseDescription'
 import { useQueue } from './useQueue'
+import type { StartJobs } from './useStartJobs'
 
-export function PhotoPosePanel({ canGenerate, onZoom }: { canGenerate: boolean; onZoom: (url: string) => void }) {
-  const { apiConfig, enqueueJobs } = useStudio()
+interface Props {
+  canGenerate: boolean
+  start: StartJobs
+  onZoom: (url: string) => void
+}
+
+export function PhotoPosePanel({ canGenerate, start, onZoom }: Props) {
   const { state: photos, loaded } = usePosePhotos()
-  const [count, setCount] = useState<number>(9)
   const [reading, setReading] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -27,7 +32,7 @@ export function PhotoPosePanel({ canGenerate, onZoom }: { canGenerate: boolean; 
       for (const file of images) {
         const url = await fileToDataUrl(file)
         const { width, height } = await loadImage(url)
-        const photo: PosePhoto = { id: crypto.randomUUID(), name: file.name.replace(/\.[^.]+$/, '') || t('照片'), url, aspect: photoAspect(width, height), proposals: [] }
+        const photo: PosePhoto = { id: crypto.randomUUID(), name: photoName(file.name) || t('照片姿势'), url, aspect: photoAspect(width, height), proposals: [] }
         await updatePosePhotos((state) => [...state, photo])
       }
     } catch (error) {
@@ -42,17 +47,13 @@ export function PhotoPosePanel({ canGenerate, onZoom }: { canGenerate: boolean; 
   return (
     <Section
       title={t('3. 从照片重建姿势')}
-      desc={t('上传姿势照片，生成多张白模候选，选出最接近照片的加入选组，随后自动生成对应深度图。照片会发送给当前的生图服务。')}
+      desc={t('先用几个词描述姿势，再生成白模候选，选出最接近照片的加入选组，随后自动生成对应深度图。描述会成为姿势名称，并写进连拍提示词。照片会发送给当前的生图服务。')}
       className="@lg/section:grid-cols-1"
       actions={
         <>
-          <Select value={String(count)} onValueChange={(value) => setCount(Number(value))}>
-            <SelectTrigger aria-label={t('每张照片的候选数')} className="bg-background"><SelectValue /></SelectTrigger>
-            <SelectContent>{PROPOSAL_COUNTS.map((n) => <SelectItem key={n} value={String(n)}>{t('{n} 张候选', { n })}</SelectItem>)}</SelectContent>
-          </Select>
           {untouched.length > 1 && (
-            <Button size="sm" disabled={!canGenerate} onClick={() => enqueueJobs(untouched.flatMap((photo) => proposalJobs(photo, count, apiConfig)))}>
-              <SparklesIcon />{t('全部生成（{n} 次请求）', { n: untouched.length * count })}
+            <Button size="sm" disabled={!canGenerate} onClick={() => void start('pose', (config) => untouched.flatMap((photo) => proposalJobs(photo, FIRST_PROPOSALS, config)))}>
+              <SparklesIcon />{t('全部生成（{n} 次请求）', { n: untouched.length * FIRST_PROPOSALS })}
             </Button>
           )}
         </>
@@ -86,23 +87,25 @@ export function PhotoPosePanel({ canGenerate, onZoom }: { canGenerate: boolean; 
         {t('点击或拖入姿势照片，可多选')}
       </button>
 
-      {photos.map((photo) => <PhotoCard key={photo.id} photo={photo} count={count} canGenerate={canGenerate} onZoom={onZoom} />)}
+      {photos.map((photo) => <PhotoCard key={photo.id} photo={photo} canGenerate={canGenerate} start={start} onZoom={onZoom} />)}
     </Section>
   )
 }
 
-function PhotoCard({ photo, count, canGenerate, onZoom }: { photo: PosePhoto; count: number; canGenerate: boolean; onZoom: (url: string) => void }) {
-  const { apiConfig, enqueueJobs } = useStudio()
+function PhotoCard({ photo, canGenerate, start, onZoom }: Props & { photo: PosePhoto }) {
   const { statesOf } = useQueue()
   const [selected, setSelected] = useState<string[]>([])
   const pending = statesOf((target) => target.kind === 'proposal' && target.photoId === photo.id)
+  const started = photo.proposals.length + pending.length > 0
+  const title = poseTitle(photo.hint, photo.name)
+  const propose = (count: number) => void start('pose', (config) => proposalJobs(photo, count, config, pending.length))
   const chosen = photo.proposals.filter((proposal) => selected.includes(proposal.id) && !proposal.added)
 
   const addChosen = async () => {
     const earlier = photo.proposals.filter((proposal) => proposal.added).length
     const poses = chosen.map((proposal, i) => {
       const number = earlier + i + 1
-      return customPose(proposal.id, number === 1 ? photo.name : `${photo.name} ${number}`, proposal.url)
+      return customPose(proposal.id, number === 1 ? title : `${title} ${number}`, proposal.url, photo.hint)
     })
     let setId = ''
     await updatePhotoshoot((state) => {
@@ -114,20 +117,25 @@ function PhotoCard({ photo, count, canGenerate, onZoom }: { photo: PosePhoto; co
       ? { ...item, proposals: item.proposals.map((proposal) => (selected.includes(proposal.id) ? { ...proposal, added: true } : proposal)) } : item))
     setSelected([])
     // The mannequin is usable at once; its depth map follows through the queue.
-    enqueueJobs(poses.map((pose) => depthJob(setId, pose, photo.aspect, apiConfig)))
+    void start('pose', (config) => poses.map((pose) => depthJob(setId, pose, photo.aspect, config)))
   }
 
   return (
     <div className="grid min-w-0 gap-3 rounded-2xl bg-background p-3 @xl/section:grid-cols-[180px_minmax(0,1fr)]">
       <div className="flex min-w-0 gap-3 @xl/section:flex-col">
-        <button type="button" aria-label={t('放大：{name}', { name: photo.name })} onClick={() => onZoom(photo.url)} className="w-28 shrink-0 cursor-zoom-in overflow-hidden rounded-xl bg-muted @xl/section:w-full">
-          <img src={photo.url} alt={t('原照片：{name}', { name: photo.name })} className="max-h-64 w-full object-contain" />
+        <button type="button" aria-label={t('放大：{name}', { name: title })} onClick={() => onZoom(photo.url)} className="w-28 shrink-0 cursor-zoom-in overflow-hidden rounded-xl bg-muted @xl/section:w-full">
+          <img src={photo.url} alt={t('原照片：{name}', { name: title })} className="max-h-64 w-full object-contain" />
         </button>
         <div className="min-w-0 space-y-2">
-          <div className="truncate text-sm font-medium" title={photo.name}>{photo.name}</div>
-          <Button size="sm" variant={photo.proposals.length ? 'outline' : 'default'} disabled={!canGenerate || pending.length > 0} onClick={() => enqueueJobs(proposalJobs(photo, count, apiConfig))}>
-            <SparklesIcon />{photo.proposals.length ? t('再生成 {n} 张', { n: count }) : t('生成 {n} 张候选', { n: count })}
-          </Button>
+          <div className="truncate text-sm font-medium" title={title}>{title}</div>
+          <PoseDescription name={title} value={photo.hint ?? ''} onChange={(hint) => void updatePosePhotos((state) => state.map((item) => (item.id === photo.id ? { ...item, hint } : item)))} />
+          {started ? (
+            <div className="flex flex-wrap gap-1.5">
+              {MORE_PROPOSALS.map((n) => <Button key={n} size="sm" variant="outline" disabled={!canGenerate} onClick={() => propose(n)}><PlusIcon />{t('再生成 {n} 张', { n })}</Button>)}
+            </div>
+          ) : (
+            <Button size="sm" disabled={!canGenerate} onClick={() => propose(FIRST_PROPOSALS)}><SparklesIcon />{t('生成 {n} 张候选', { n: FIRST_PROPOSALS })}</Button>
+          )}
           <Button size="sm" variant="ghost" disabled={pending.length > 0} onClick={() => void updatePosePhotos((state) => state.filter((item) => item.id !== photo.id))}>
             <Trash2Icon />{t('移除照片')}
           </Button>

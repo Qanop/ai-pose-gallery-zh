@@ -262,10 +262,11 @@ export function buildRecipePrompt(recipe: RecipeState, stylePreset = 'realistic'
     const body = isPhoto
       ? `最终画面中的人物是真人，皮肤真实自然${wear}`
       : `人物的肤色与质感按风格要求呈现${wear}`
+    const poseWords = active.pose.source === 'custom' ? active.pose.姿势说明?.trim() : [active.pose.姿势名称, active.pose.角度].filter(Boolean).join('，')
     clauses.push(
       active.pose.source === 'upload'
         ? `• 姿势：按照图${idx}中的人物动作和镜头角度摆姿势；仅参考姿势与构图，不复制图${idx}人物的外观与服装，${body}。`
-        : `• 姿势：按照图${idx}中人体模型的动作和镜头角度摆姿势${active.pose.source === 'custom' ? '' : `（${active.pose.姿势名称}，${active.pose.角度}）`}；图${idx}只是动作示意，${body}。`
+        : `• 姿势：按照图${idx}中人体模型的动作和镜头角度摆姿势${poseWords ? `（${poseWords}）` : ''}；图${idx}只是动作示意，${body}。`
     )
     idx++
   }
@@ -464,7 +465,7 @@ export type ComfyNode = { class_type: string; inputs: Record<string, any>; _meta
 export type ComfyWorkflow = Record<string, ComfyNode>
 
 
-export type ComfyPresetId = 'qwen2509_3img' | 'qwen2509_2img' | 'qwen21_3img' | 'qwen21_2img'
+export type ComfyPresetId = 'qwen2509_3img' | 'qwen2509_2img' | 'flux2klein_3img' | 'flux2klein_2img' | 'qwen21_3img' | 'qwen21_2img'
 
 
 export interface ComfyNodeMappings {
@@ -616,6 +617,41 @@ export function buildQwen21Workflow(threeImages: boolean): ComfyWorkflow {
 }
 
 
+// FLUX.2 [klein] 4B（蒸馏版 4 步）：约 6 GB 显存即可运行。参考图按传入顺序对应提示词中的图1/图2/图3，
+// 最后一张（姿势）决定输出比例。
+export function buildFlux2KleinWorkflow(references: { id: string; title: string }[]): ComfyWorkflow {
+  const wf: ComfyWorkflow = {
+    '4': { inputs: { unet_name: 'flux-2-klein-4b-fp8.safetensors', weight_dtype: 'default' }, class_type: 'UNETLoader', _meta: { title: '加载 FLUX.2 klein 4B 模型' } },
+    '5': { inputs: { clip_name: 'qwen_3_4b_fp4_flux2.safetensors', type: 'flux2', device: 'default' }, class_type: 'CLIPLoader', _meta: { title: '加载 Qwen3 4B 编码器' } },
+    '6': { inputs: { vae_name: 'flux2-vae.safetensors' }, class_type: 'VAELoader', _meta: { title: '加载 FLUX.2 VAE' } },
+    '7': { inputs: { text: '', clip: ['5', 0] }, class_type: 'CLIPTextEncode', _meta: { title: '正向提示词' } },
+  }
+  let positive: [string, number] = ['7', 0]
+  let sized = ''
+  for (const { id, title } of references) {
+    sized = `${id}1`
+    wf[id] = { inputs: { image: 'reference.png' }, class_type: 'LoadImage', _meta: { title } }
+    wf[sized] = { inputs: { image: [id, 0], upscale_method: 'lanczos', megapixels: 1.0, resolution_steps: 16 }, class_type: 'ImageScaleToTotalPixels', _meta: { title: `${title} · 缩放` } }
+    wf[`${id}2`] = { inputs: { pixels: [sized, 0], vae: ['6', 0] }, class_type: 'VAEEncode', _meta: { title: `${title} · 编码` } }
+    wf[`${id}3`] = { inputs: { conditioning: positive, latent: [`${id}2`, 0] }, class_type: 'ReferenceLatent', _meta: { title: `${title} · 参考` } }
+    positive = [`${id}3`, 0]
+  }
+  Object.assign(wf, {
+    '40': { inputs: { image: [sized, 0] }, class_type: 'GetImageSize', _meta: { title: '输出尺寸' } },
+    '41': { inputs: { conditioning: positive }, class_type: 'ConditioningZeroOut', _meta: { title: '空反向条件' } },
+    '42': { inputs: { model: ['4', 0], positive, negative: ['41', 0], cfg: 1.0 }, class_type: 'CFGGuider', _meta: { title: 'CFG 引导' } },
+    '43': { inputs: { sampler_name: 'euler' }, class_type: 'KSamplerSelect', _meta: { title: '采样器' } },
+    '44': { inputs: { steps: 4, width: ['40', 0], height: ['40', 1] }, class_type: 'Flux2Scheduler', _meta: { title: 'FLUX.2 调度器' } },
+    '45': { inputs: { noise_seed: 20261225 }, class_type: 'RandomNoise', _meta: { title: '随机噪声' } },
+    '46': { inputs: { width: ['40', 0], height: ['40', 1], batch_size: 1 }, class_type: 'EmptyFlux2LatentImage', _meta: { title: '空 Latent' } },
+    '47': { inputs: { noise: ['45', 0], guider: ['42', 0], sampler: ['43', 0], sigmas: ['44', 0], latent_image: ['46', 0] }, class_type: 'SamplerCustomAdvanced', _meta: { title: '采样' } },
+    '48': { inputs: { samples: ['47', 0], vae: ['6', 0] }, class_type: 'VAEDecode', _meta: { title: 'VAE 解码' } },
+    '49': { inputs: { filename_prefix: 'pose_studio/result', images: ['48', 0] }, class_type: 'SaveImage', _meta: { title: '保存生成结果' } },
+  })
+  return wf
+}
+
+
 export const DEFAULT_COMFY_PRESET: ComfyPresetId = 'qwen2509_3img'
 
 
@@ -633,6 +669,16 @@ export const COMFYUI_WORKFLOW_TEMPLATES: Record<
     workflow: buildQwen2509TwoImage(),
     defaults: { promptNodeId: '12', portraitNodeId: '1', costumeNodeId: 'none', poseNodeId: '3', stitchedNodeId: 'none' },
   },
+  flux2klein_3img: {
+    label: 'FLUX.2 klein 4B 三图合成（人像+服装+姿势）· 低显存',
+    workflow: buildFlux2KleinWorkflow([{ id: '1', title: '图1：人像参考 (Portrait)' }, { id: '2', title: '图2：服装参考 (Costume)' }, { id: '3', title: '图3：姿势参考 (Pose)' }]),
+    defaults: { promptNodeId: '7', portraitNodeId: '1', costumeNodeId: '2', poseNodeId: '3', stitchedNodeId: 'none' },
+  },
+  flux2klein_2img: {
+    label: 'FLUX.2 klein 4B 双图姿态迁移（人物+姿势）· 低显存',
+    workflow: buildFlux2KleinWorkflow([{ id: '1', title: '图1：人物/服装参考 (Person)' }, { id: '3', title: '图2：姿势参考 (Pose)' }]),
+    defaults: { promptNodeId: '7', portraitNodeId: '1', costumeNodeId: 'none', poseNodeId: '3', stitchedNodeId: 'none' },
+  },
   qwen21_3img: {
     label: 'Qwen-Image 2.1 三图合成（需另装 2.1 模型）',
     workflow: buildQwen21Workflow(true),
@@ -643,6 +689,19 @@ export const COMFYUI_WORKFLOW_TEMPLATES: Record<
     workflow: buildQwen21Workflow(false),
     defaults: { promptNodeId: '9', portraitNodeId: '1', costumeNodeId: 'none', poseNodeId: '2', stitchedNodeId: 'none' },
   },
+}
+
+
+/** 单图编辑：只有一张主体图（姿势槽位）。用于照片转白模与白模转深度图，不在模板列表中显示。 */
+export const FLUX2_KLEIN_SINGLE_IMAGE: { workflow: ComfyWorkflow; defaults: ComfyNodeMappings } = {
+  workflow: buildFlux2KleinWorkflow([{ id: '3', title: '图1：主体 (Subject)' }]),
+  defaults: { promptNodeId: '7', portraitNodeId: 'none', costumeNodeId: 'none', poseNodeId: '3', stitchedNodeId: 'none' },
+}
+
+
+export function comfyPresetParams(preset: ComfyPresetId) {
+  const { workflow, defaults } = COMFYUI_WORKFLOW_TEMPLATES[preset]
+  return { workflowPreset: preset, workflowJson: JSON.stringify(workflow, null, 2), ...defaults }
 }
 
 

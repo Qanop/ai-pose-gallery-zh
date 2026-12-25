@@ -1,3 +1,4 @@
+import { candidatePresets } from '@/lib/comfyPresets'
 import { generateWithPixAi, type PreparedPixAiGeneration } from './pixai'
 import type { ApiConfig, ImageProviderId, RecipeState } from '@/types/gallery'
 import { resolveGptSize } from '@/lib/gptImageSizes'
@@ -10,6 +11,7 @@ import {
   ComfyTaskError,
   PROVIDER_META,
   comfyCandidateUrls,
+  comfyPresetParams,
   effectiveRecipe,
   loadImage,
   normalizeComfyBase,
@@ -18,6 +20,7 @@ import {
   toPublicHttpsUrl,
 } from './aiShared'
 import type {
+  ComfyPresetId,
   ComfyTaskHandle,
   ComfyWorkflow,
   GenerationProgress,
@@ -120,7 +123,7 @@ function describeComfyNetworkError(baseUrl: string, timedOut: boolean): string {
     return `[ComfyUI] 请求 ${baseUrl} 超时：ComfyUI 可能正忙或无响应，请查看 ComfyUI 终端日志。`
   }
   if (baseUrl.startsWith('/')) {
-    return `[ComfyUI] 本地代理 ${baseUrl} 无法连通 ComfyUI：请确认 ComfyUI 已启动，且端口与启动网页时的 COMFYUI_URL 一致（默认 http://127.0.0.1:8000）。`
+    return `[ComfyUI] 本地代理 ${baseUrl} 无法连通 ComfyUI：请确认 ComfyUI 已启动，且端口与启动网页时的 COMFYUI_URL 一致（默认 http://127.0.0.1:8000）。ComfyUI 在另一台电脑时，请用 COMFYUI_URL=http://<电脑地址>:8188 npm run dev 启动本站。`
   }
   const origin = typeof window !== 'undefined' ? window.location.origin : ''
   const reasons = [
@@ -329,6 +332,33 @@ export async function checkComfyWorkflow(
     fixes,
     fixedJson: fixes.length ? JSON.stringify(wf, null, 2) : undefined,
   }
+}
+
+/** 'offline': the address does not answer; 'models': it answers but cannot run any built-in workflow. */
+export class ComfySetupError extends Error {
+  readonly kind: 'offline' | 'models'
+
+  constructor(kind: 'offline' | 'models', detail: string) {
+    super(detail)
+    this.kind = kind
+  }
+}
+
+/** The first built-in workflow this ComfyUI has all nodes and models for, starting with the current one. */
+export async function installedComfyPreset(config: ApiConfig, candidates: ComfyPresetId[] = candidatePresets(config.comfyuiParams.workflowPreset)): Promise<ComfyPresetId> {
+  const { baseUrl: url, apiKey } = config.providers.comfyui
+  const baseUrl = normalizeComfyBase(url)
+  try { await testComfyConnection(baseUrl, apiKey) } catch (error) {
+    throw new ComfySetupError('offline', error instanceof Error ? error.message : String(error))
+  }
+  let firstErrors: string[] = []
+  for (const preset of candidates) {
+    const { workflowJson, portraitNodeId, costumeNodeId, poseNodeId } = comfyPresetParams(preset)
+    const { ok, errors } = await checkComfyWorkflow(baseUrl, apiKey, workflowJson, [portraitNodeId, costumeNodeId, poseNodeId])
+    if (ok) return preset
+    if (!firstErrors.length) firstErrors = errors
+  }
+  throw new ComfySetupError('models', firstErrors.join('\n'))
 }
 
 function translateNodeError(er: any): string {

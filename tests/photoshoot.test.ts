@@ -3,9 +3,16 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
+import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
+import en from '../src/i18n/locales/en'
+import th from '../src/i18n/locales/th'
+import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose } from '../src/lib/poseDescription'
+import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
+import { installedComfyPreset } from '../src/services/aiGenerator'
+import { COMFYUI_WORKFLOW_TEMPLATES, comfyPresetParams, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '../src/services/aiShared'
 import { DEFAULT_API_CONFIG } from '../src/store/studioConfig'
 import type { ApiConfig, PortraitItem, PoseItem, RecipeState } from '../src/types/gallery'
 
@@ -62,7 +69,7 @@ test('a burst makes one job per pose, in group order, with only the pose changin
     assert.equal(job.recipe.portrait, portrait)
     assert.match(job.prompt, /海边日落/)
     assert.ok(job.prompt.includes(job.recipe.pose!.姿势名称))
-    assert.deepEqual(job.target, { kind: 'shot', setId: 's', poseId: job.recipe.pose!.id })
+    assert.deepEqual(job.target, { kind: 'shot', setId: 's', poseId: job.recipe.pose!.id, family: 'default' })
   }
 })
 
@@ -134,4 +141,110 @@ test('proposals run on the two-image ComfyUI workflow and never change the saved
   assert.equal(config.gptParams.size, '1024x1024')
   assert.deepEqual(DEFAULT_API_CONFIG, before)
   assert.deepEqual([photoAspect(900, 1200), photoAspect(1600, 900), photoAspect(1000, 1000)], ['portrait', 'landscape', 'square'])
+})
+
+const comfyConfig = (preset: 'qwen2509_3img' | 'flux2klein_3img'): ApiConfig => ({
+  ...DEFAULT_API_CONFIG, activeProvider: 'comfyui', comfyuiParams: { ...DEFAULT_API_CONFIG.comfyuiParams, ...comfyPresetParams(preset) },
+})
+
+test('every FLUX.2 workflow is fully linked, and the pose image sets the output size', () => {
+  const { flux2klein_3img: three, flux2klein_2img: two } = COMFYUI_WORKFLOW_TEMPLATES
+  for (const [{ workflow, defaults }, references] of [[three, 3], [two, 2], [FLUX2_KLEIN_SINGLE_IMAGE, 1]] as const) {
+    for (const node of Object.values(workflow)) {
+      for (const value of Object.values(node.inputs)) if (Array.isArray(value)) assert.ok(workflow[value[0]], `missing node ${value[0]}`)
+    }
+    const nodes = parseComfyWorkflowNodes(JSON.stringify(workflow))
+    assert.equal(nodes.imageNodes.length, references)
+    assert.deepEqual(nodes.promptNodes.map((node) => node.id), [defaults.promptNodeId])
+    const sizeSource = workflow['40'].inputs.image[0]
+    assert.deepEqual(workflow[sizeSource].inputs.image, [defaults.poseNodeId, 0])
+  }
+})
+
+test('FLUX.2 proposals send the photo alone; other services keep the style image', () => {
+  const photo: PosePhoto = { id: 'photo', name: 'Photo', url: 'data:image/png;base64,PHOTO', aspect: 'portrait', hint: 'hands behind the back', proposals: [] }
+  const [job, ...rest] = proposalJobs(photo, 9, comfyConfig('flux2klein_3img'))
+  assert.equal(job.recipe.character, null)
+  assert.equal(job.config.comfyuiParams.portraitNodeId, 'none')
+  assert.equal(job.config.comfyuiParams.workflowJson, JSON.stringify(FLUX2_KLEIN_SINGLE_IMAGE.workflow))
+  for (const item of [job, ...rest]) assert.match(item.prompt, /hands behind the back/)
+  // Without a hint one proposal guesses at hidden hands, so the nine still differ.
+  assert.equal(new Set(proposalJobs({ ...photo, hint: '' }, 9, comfyConfig('flux2klein_3img')).map((item) => item.prompt)).size, 9)
+  const qwen = proposalJobs(photo, 1, comfyConfig('qwen2509_3img'))[0]
+  assert.ok(qwen.recipe.character)
+  assert.match(qwen.prompt, /hands behind the back/)
+  assert.equal(depthJob('s', customPose('p', 'Photo', 'data:,M'), 'portrait', comfyConfig('flux2klein_3img')).recipe.character, null)
+})
+
+test('a missing model set switches to an installed workflow with the same references', async () => {
+  assert.deepEqual(candidatePresets('qwen2509_3img'), ['qwen2509_3img', 'flux2klein_3img', 'qwen21_3img'])
+  assert.deepEqual(posePresets('flux2klein_3img'), ['flux2klein_2img', 'qwen2509_2img'])
+  const realFetch = globalThis.fetch
+  // Answers like a ComfyUI that knows every node, but only has the files in `installed`.
+  const serve = (installed: string[]) => {
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const path = decodeURIComponent(String(input))
+      if (path.endsWith('/system_stats')) return Response.json({ system: {} })
+      const cls = path.split('/').pop()!
+      const inputs = Object.values(COMFYUI_WORKFLOW_TEMPLATES).flatMap(({ workflow }) => Object.values(workflow)).filter((node) => node.class_type === cls).flatMap((node) => Object.entries(node.inputs))
+      const files = Object.fromEntries(inputs.filter(([, value]) => typeof value === 'string' && value.endsWith('.safetensors')).map(([name]) => [name, [installed]]))
+      return Response.json({ [cls]: { input: { required: files } } })
+    }) as typeof fetch
+  }
+  try {
+    serve(['flux-2-klein-4b-fp8.safetensors', 'qwen_3_4b_fp4_flux2.safetensors', 'flux2-vae.safetensors'])
+    assert.equal(await installedComfyPreset(comfyConfig('qwen2509_3img')), 'flux2klein_3img')
+    serve([])
+    await assert.rejects(installedComfyPreset(comfyConfig('qwen2509_3img')), { kind: 'models', message: /qwen_image_edit_2509/ })
+    globalThis.fetch = async () => { throw new TypeError('fetch failed') }
+    await assert.rejects(installedComfyPreset(comfyConfig('qwen2509_3img')), { kind: 'offline' })
+  } finally {
+    globalThis.fetch = realFetch
+  }
+})
+
+test('a FLUX.2 shot puts the pose first and keeps changed parameters', () => {
+  const costume = { id: 'c', 服装名称: '酒红色女衫', 预览图: 'img/c.webp', 缩略图: '', 标签: [] } as unknown as RecipeState['costume']
+  const base = comfyConfig('flux2klein_3img')
+  const config = { ...base, comfyuiParams: { ...base.comfyuiParams, parameterOverrides: { workflowId: workflowIdentity(base.comfyuiParams.workflowJson), values: { '44': { steps: 6 } } } } }
+  const seated = customPose('p', 'Seated', 'data:,M', 'sitting cross-legged')
+  const job = shotJob({ ...recipe, costume }, config, activeSet(group())!, seated)
+  const params = job.config.comfyuiParams
+  const workflow = JSON.parse(params.workflowJson)
+  // Follow the chain back from the sampler: outfit, portrait, pose, prompt.
+  const order: string[] = []
+  for (let id = workflow['42'].inputs.positive[0]; workflow[id].class_type === 'ReferenceLatent'; id = workflow[id].inputs.conditioning[0]) order.unshift(id.slice(0, -1))
+  assert.deepEqual(order, [params.poseNodeId, params.portraitNodeId, params.costumeNodeId])
+  assert.equal(params.parameterOverrides?.workflowId, workflowIdentity(params.workflowJson))
+  assert.match(job.prompt, /mannequin in image 1.*person from image 2/)
+  assert.match(job.prompt, /outfit of image 3 \(酒红色女衫\)/)
+  assert.match(job.prompt, /The pose: sitting cross-legged\./)
+  // The saved settings and the other services keep their order.
+  assert.equal(config.comfyuiParams.workflowJson, base.comfyuiParams.workflowJson)
+  assert.match(shotJob(recipe, withKey('gemini'), activeSet(group())!, seated).prompt, /按照图2中人体模型.*（sitting cross-legged）/)
+})
+
+test('an edited group prompt fills its slots per pose, and empty slots leave no trace', () => {
+  const state = patchSet(group(), 's', { scene: '海边 $& 日落', prompts: { default: 'A {pose}\nB {scene}\nC' } })
+  const prompts = burstJobs({ recipe, config: withKey('gemini'), set: activeSet(state)! }).map((job) => job.prompt)
+  assert.deepEqual(prompts, ['a', 'b', 'c'].map((id) => `A 姿势${id}，正面\nB 海边 $& 日落\nC`))
+  const unnamed = customPose('p', 'Photo', 'data:,M')
+  assert.equal(shotJob(recipe, withKey('gemini'), { ...activeSet(state)!, scene: '' }, unnamed).prompt, 'C')
+  for (const config of [withKey('gemini'), comfyConfig('flux2klein_3img')]) assert.doesNotMatch(shotJob(recipe, config, activeSet(group())!, unnamed).prompt, /[{}]|（）/)
+  // The prompt for one image order is not used for the other.
+  assert.doesNotMatch(shotJob(recipe, comfyConfig('flux2klein_3img'), activeSet(state)!, unnamed).prompt, /^A /)
+  assert.equal(shotJob(recipe, withKey('gemini'), activeSet(state)!, unnamed, 'mine').prompt, 'mine')
+})
+
+test('pose words name the pose and file names without meaning are dropped', () => {
+  const bodies = ['Standing', 'Kneeling']
+  let text = setBodyPose('arms free', 'Standing', bodies, ', ')
+  text = setBodyPose(text, 'Kneeling', bodies, ', ')
+  assert.equal(text, 'Kneeling, arms free')
+  text = toggleArmPose(text, 'One hand up', ', ')
+  assert.equal(poseTitle(text, 'x'), 'Kneeling · arms free')
+  assert.equal(toggleArmPose(text, 'One hand up', ', '), 'Kneeling, arms free')
+  assert.equal(poseTitle('', 'Photo pose'), 'Photo pose')
+  assert.deepEqual(['8a4cf015-image.png', 'IMG_2041.jpg', 'Screenshot 2026-12-25 at 10.22.33.png', 'seated-window.jpg'].map(photoName), ['', '', '', 'seated window'])
+  for (const pose of [...BODY_POSES, ...ARM_POSES]) assert.ok(en[pose] && th[pose], pose)
 })

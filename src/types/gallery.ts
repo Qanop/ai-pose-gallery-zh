@@ -3,6 +3,8 @@ export interface PoseItem {
   source?: 'upload' | 'custom'
   /** 仅 custom 姿势使用：重建后的深度图 */
   深度图?: string
+  /** 仅 custom 姿势使用：写进提示词的姿势描述 */
+  姿势说明?: string
   /** 是否使用灰阶深度图（Depth Map）代替素体白模 */
   useDepth?: boolean
   id: string
@@ -132,7 +134,7 @@ export interface WorkflowParameterOverrides {
 
 export interface ComfyUiParams {
   parameterOverrides?: WorkflowParameterOverrides
-  workflowPreset: 'qwen2509_3img' | 'qwen2509_2img' | 'qwen21_3img' | 'qwen21_2img' | 'custom'
+  workflowPreset: 'qwen2509_3img' | 'qwen2509_2img' | 'flux2klein_3img' | 'flux2klein_2img' | 'qwen21_3img' | 'qwen21_2img' | 'custom'
   workflowJson: string
   promptNodeId: string
   portraitNodeId: string

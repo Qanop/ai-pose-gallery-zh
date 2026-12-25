@@ -1,12 +1,10 @@
 import { Link } from '@tanstack/react-router'
 import { IdCardIcon, ShirtIcon, UserRoundIcon, XIcon, type LucideIcon } from 'lucide-react'
-import { Field, Section } from '@/components/common/FormSection'
+import { Section } from '@/components/common/FormSection'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { characterName, costumeName, portraitStyle, t } from '@/i18n'
 import { referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
-import { PROVIDER_META, STYLE_PRESETS } from '@/services/aiShared'
 import { useStudio } from '@/store/studioStore'
 
 interface SlotProps {
@@ -39,7 +37,7 @@ function Slot({ icon: Icon, label, to, empty, name, image, wide, onClear }: Slot
 }
 
 export function ModelPanel() {
-  const { recipe, apiConfig, setRecipeMode, setCharacter, setPortrait, setCostume, updateApiConfig } = useStudio()
+  const { recipe, setRecipeMode, setCharacter, setPortrait, setCostume } = useStudio()
   const isCharacter = recipe.mode === 'character'
   return (
     <Section
@@ -75,21 +73,6 @@ export function ModelPanel() {
               name={recipe.costume ? costumeName(recipe.costume) : undefined} image={recipe.costume?.缩略图} onClear={() => setCostume(null)} />
           </>
         )}
-      </div>
-      <div className="grid min-w-0 gap-3 @lg/section:grid-cols-2">
-        <Field label={t('画面风格')}>
-          <Select value={apiConfig.stylePreset} onValueChange={(stylePreset) => updateApiConfig({ stylePreset })}>
-            <SelectTrigger className="w-full" aria-label={t('画面风格')}><SelectValue /></SelectTrigger>
-            <SelectContent>
-              {Object.entries(STYLE_PRESETS).map(([key, preset]) => <SelectItem key={key} value={key}>{t(preset.label)}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        </Field>
-        <Field label={t('生图服务')}>
-          <Button variant="outline" className="w-full justify-between" asChild>
-            <Link to="/studio"><span className="truncate">{t(PROVIDER_META[apiConfig.activeProvider].name)}</span><span className="text-xs text-muted-foreground">{t('在合成台调整参数')}</span></Link>
-          </Button>
-        </Field>
       </div>
     </Section>
   )
