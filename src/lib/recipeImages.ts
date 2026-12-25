@@ -4,7 +4,14 @@ export function referenceImageUrl(src: string): string {
   return /^(data:|blob:|https?:\/\/|\/)/i.test(src) ? src : `/${src}`
 }
 
+/** 上传图没有深度图；照片重建的姿势要等深度图生成后才有。 */
+export function poseHasDepth(pose: PoseItem): boolean {
+  if (pose.source === 'custom') return Boolean(pose.深度图)
+  return pose.source !== 'upload'
+}
+
 export function poseThumbPath(pose: PoseItem, useDepth = Boolean(pose.useDepth)): string {
+  if (pose.source === 'custom') return (useDepth && pose.深度图) || pose.缩略图
   const raw = pose.缩略图
   if (pose.source === 'upload' || !useDepth || /^(data:|blob:|https?:\/\/)/i.test(raw)) return raw
   const clean = raw.replace(/^\/+/, '')
@@ -16,6 +23,7 @@ export function poseThumbPath(pose: PoseItem, useDepth = Boolean(pose.useDepth))
 }
 
 export function poseImagePath(pose: PoseItem, useDepth = Boolean(pose.useDepth)): string {
+  if (pose.source === 'custom') return (useDepth && pose.深度图) || pose.原图
   const raw = pose.原图 || pose.缩略图
   if (pose.source === 'upload' || !useDepth || /^(data:|blob:|https?:\/\/)/i.test(raw)) return raw
   const clean = raw.replace(/^\/+/, '')
@@ -51,7 +59,7 @@ export function recipeBackup(recipe: RecipeState): RecipeState {
     character: recipe.character?.source === 'upload' ? null : (recipe.character ?? null),
     portrait: recipe.portrait?.source === 'upload' ? null : recipe.portrait,
     costume: recipe.costume?.source === 'upload' ? null : recipe.costume,
-    pose: recipe.pose?.source === 'upload' ? null : recipe.pose,
+    pose: recipe.pose?.source ? null : recipe.pose,
     extraImages: [],
     workflowImages: {},
   }

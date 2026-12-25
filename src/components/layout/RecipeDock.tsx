@@ -22,6 +22,7 @@ export function RecipeDock() {
   // 在合成台、角色卡创作台、设置页、MCP 接入页、指南页隐藏底部悬浮栏，避免与页面内组件重复
   if (
     pathname.startsWith('/studio') ||
+    pathname.startsWith('/photoshoot') ||
     pathname.startsWith('/character-studio') ||
     pathname.startsWith('/settings') ||
     pathname.startsWith('/mcp-guide') ||

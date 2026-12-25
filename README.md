@@ -77,6 +77,12 @@
 
 > WebSocket 实时进度、HTTP 保底与刷新恢复见 [ComfyUI 任务连接与恢复](docs/comfyui-task-tracking.md)。
 
+### 2.4 写真连拍（`/photoshoot`） `NEW`
+- **姿势选组**：在姿势库卡片右下角把姿势加入选组，可建多个选组、调整顺序、逐个切换白模 / 深度图，并填写整组共用的拍摄场景。
+- **连拍**：同一模特与服装，按选组顺序逐个姿势生成（每个姿势 1-4 张），同一时间只有一个请求。支持暂停、取消、失败重试或跳过、运行中追加，以及「只拍缺少的」续拍。成片保存在选组内（浏览器 IndexedDB），不占用合成台的 30 条历史记录。
+- **从照片重建姿势**：上传姿势照片，默认生成 9 张白模候选（可选 3 / 6 / 9），对照原照片选出最接近的加入选组，随后为选中的姿势生成深度图。每张候选与每张深度图各消耗一次生图请求；照片会发送给当前配置的生图服务。
+- 深度图由图像模型转换得到，并非测量深度。使用 ComfyUI 时，候选与深度图固定走内置的 Qwen Image Edit 2509 双图工作流。
+
 ### 2.5 角色卡创作台（`/character-studio`） `NEW`
 - **4 套专业角色设定卡版式**：套装参考卡（`3:2`，左三视图 + 右隐形人台服装拆解与 5 色色卡）、白底六格（`16:9` 零文字）、灰棚四格（`3:2` 零文字）、经典设定表（`4:3` 角色档案栏 + 身高比例三视图 + 细节面板）。
 - **纯文字原创 & 参考图转三视图双模式**：支持 0 张参考图纯文生图原创，也支持上传 / 拖拽 / `Ctrl+V` / 一键带入配方人像与服装（最多 4 张），将人物一键转为三视图设定卡。
@@ -286,7 +292,7 @@ git clone --depth 1 https://github.com/anhao/ai-pose-gallery-zh.git
 │   └── web/                # ComfyUI 画布节点缩略图预览与 4,785 张可视化弹窗选图器 (extension.js / style.css)
 ├── src/
 │   ├── components/         # 通用组件、AppLayout 响应式导航、GalleryLightbox 灯箱、RecipeDock
-│   ├── routes/             # 页面路由：概览(index)、角色卡(characters)、姿势(poses)、服装(costumes)、人像(portraits)、合成台(studio)、角色卡创作台(character-studio)、MCP接入(mcp-guide)、配置(settings)、指南(guide)
+│   ├── routes/             # 页面路由：概览(index)、角色卡(characters)、姿势(poses)、服装(costumes)、人像(portraits)、合成台(studio)、写真连拍(photoshoot)、角色卡创作台(character-studio)、MCP接入(mcp-guide)、配置(settings)、指南(guide)
 │   ├── i18n/               # 界面多语言（中文默认，附加 en / th；locales/ 为界面文案）
 │   ├── services/           # 5 大 AI 图像协议客户端 (aiGenerator.ts) 与 Canvas 拼图合成 (canvasComposer.ts)
 │   ├── store/              # 全局配方、生图状态与 IndexedDB 历史管理 (studioStore.tsx)

@@ -4,6 +4,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { t } from '@/i18n'
 import { BATCH_SIZES, type BatchSize } from '@/lib/generationBatch'
 import { useStudio } from '@/store/studioStore'
+import { BatchStatus } from './BatchStatus'
 
 interface Props {
   disabled: boolean
@@ -11,40 +12,9 @@ interface Props {
 }
 
 export function GenerationControls({ disabled, onGenerate }: Props) {
-  const { isGenerating, batchSize, setBatchSize, batch, pauseBatch, resumeBatch, cancelBatch } = useStudio()
+  const { isGenerating, batchSize, setBatchSize, batch } = useStudio()
 
-  if (batch) {
-    const { saved, total, status } = batch
-    const waiting = status === 'paused' || status === 'failed'
-    const messages = {
-      running: t('正在生成第 {n} 张', { n: saved + 1 }),
-      pausing: t('当前图片完成后暂停'),
-      cancelling: t('当前图片完成后停止'),
-      paused: t('批量生成已暂停'),
-      failed: t('第 {n} 张生成失败', { n: saved + 1 }),
-    }
-    return (
-      <div className="min-w-0 space-y-3">
-        <div role="status" className="flex flex-wrap justify-between gap-2 text-sm">
-          <span>{messages[status]}</span>
-          <span className="tabular-nums text-muted-foreground">{t('已保存 {saved} / {total}', { saved, total })}</span>
-        </div>
-        <div className="flex flex-wrap gap-2">
-          {waiting && (
-            <Button className="min-h-11" onClick={resumeBatch}>
-              {status === 'failed' ? t('重试并继续') : t('继续生成')}
-            </Button>
-          )}
-          {status === 'running' && saved + 1 < total && (
-            <Button variant="outline" className="min-h-11" onClick={pauseBatch}>{t('暂停队列')}</Button>
-          )}
-          {status !== 'cancelling' && (waiting || saved + 1 < total) && (
-            <Button variant="outline" className="min-h-11" onClick={cancelBatch}>{t('取消剩余任务')}</Button>
-          )}
-        </div>
-      </div>
-    )
-  }
+  if (batch) return <BatchStatus />
 
   return (
     <div className="min-w-0 space-y-2">

@@ -1,0 +1,105 @@
+import { useEffect, useState } from 'react'
+import { idbDelete, idbRead, idbWrite } from '@/lib/idbStorage'
+import { toast } from '@/lib/notifications'
+import {
+  activeSet, addPoses, createSet, EMPTY_PHOTOSHOOT, type JobTarget, patchPose, type PhotoshootState, type PosePhoto,
+  removePose, removeSet, type Shot, shotImageKey,
+} from '@/lib/photoshoot'
+import { loadImage } from '@/services/aiShared'
+import type { ImageProviderId, PoseItem } from '@/types/gallery'
+import { t } from '@/i18n'
+import { createPersistedStore } from './persistedStore'
+
+const photoshoot = createPersistedStore<PhotoshootState>('pose_atlas_photoshoot_v1', EMPTY_PHOTOSHOOT)
+const photos = createPersistedStore<PosePhoto[]>('pose_atlas_pose_photos_v1', [])
+
+export const usePhotoshoot = photoshoot.use
+export const usePosePhotos = photos.use
+
+const reportFailure = () => { toast.error(t('写真会话保存失败，请检查浏览器存储空间')) }
+
+export function updatePhotoshoot(change: (state: PhotoshootState) => PhotoshootState) {
+  return photoshoot.update(change).catch(reportFailure)
+}
+
+export function updatePosePhotos(change: (state: PosePhoto[]) => PosePhoto[]) {
+  return photos.update(change).catch(reportFailure)
+}
+
+export function newSet(name?: string) {
+  return updatePhotoshoot((state) => createSet(state, crypto.randomUUID(), name || t('选组 {n}', { n: state.sets.length + 1 })))
+}
+
+/** Add to, or remove from, the active group; the first pose creates one. */
+export function togglePoseInSet(pose: PoseItem) {
+  return updatePhotoshoot((state) => {
+    const base = activeSet(state) ? state : createSet(state, crypto.randomUUID(), t('选组 {n}', { n: 1 }))
+    const set = activeSet(base)!
+    return set.poses.some((item) => item.id === pose.id) ? removePose(base, set.id, pose.id) : addPoses(base, set.id, [pose])
+  })
+}
+
+export async function deleteSet(id: string) {
+  const keys = photoshoot.get().shots.filter((shot) => shot.setId === id).map((shot) => shotImageKey(shot.id))
+  await updatePhotoshoot((state) => removeSet(state, id))
+  await idbDelete(keys).catch(reportFailure)
+}
+
+export async function deleteShot(id: string) {
+  await updatePhotoshoot((state) => ({ ...state, shots: state.shots.filter((shot) => shot.id !== id) }))
+  await idbDelete([shotImageKey(id)]).catch(reportFailure)
+}
+
+/** Reference images stay small: the library uses 900 x 1200. */
+async function referencePng(src: string, maxSide = 1200): Promise<string> {
+  const img = await loadImage(src)
+  const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
+  const canvas = document.createElement('canvas')
+  canvas.width = Math.round(img.width * scale)
+  canvas.height = Math.round(img.height * scale)
+  canvas.getContext('2d')!.drawImage(img, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/png')
+}
+
+/** Store a finished image where its job asked for it. Throws when it could not be saved. */
+export async function deliverJobResult(target: JobTarget, result: { imageUrl: string; model: string; provider: ImageProviderId; prompt: string }) {
+  if (target.kind === 'proposal') {
+    const url = await referencePng(result.imageUrl)
+    await photos.update((state) => state.map((photo) => photo.id === target.photoId
+      ? { ...photo, proposals: [...photo.proposals, { id: crypto.randomUUID(), url }] } : photo))
+    return
+  }
+  if (target.kind === 'depth') {
+    const url = await referencePng(result.imageUrl)
+    await photoshoot.update((state) => patchPose(state, target.setId, target.poseId, { 深度图: url }))
+    return
+  }
+  await photoshoot.ready()
+  const pose = photoshoot.get().sets.find((set) => set.id === target.setId)?.poses.find((item) => item.id === target.poseId)
+  const shot: Shot = {
+    id: crypto.randomUUID(), setId: target.setId, poseId: target.poseId, poseName: pose?.姿势名称 ?? '', createdAt: Date.now(),
+    provider: result.provider, model: result.model, prompt: result.prompt,
+  }
+  // Image first: a shot in the list must always have its image.
+  await idbWrite(shotImageKey(shot.id), await (await fetch(result.imageUrl)).blob())
+  await photoshoot.update((state) => ({ ...state, shots: [shot, ...state.shots] }))
+}
+
+/** Object URL of a stored shot; loaded on demand so a long session does not keep every image in memory twice. */
+export function useShotImage(id: string): { url: string; extension: string } {
+  const [image, setImage] = useState({ url: '', extension: 'png' })
+  useEffect(() => {
+    let current = ''
+    let active = true
+    idbRead<Blob>(shotImageKey(id)).then((blob) => {
+      if (!active || !blob) return
+      current = URL.createObjectURL(blob)
+      setImage({ url: current, extension: blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png' })
+    }).catch(() => {})
+    return () => {
+      active = false
+      if (current) URL.revokeObjectURL(current)
+    }
+  }, [id])
+  return image
+}

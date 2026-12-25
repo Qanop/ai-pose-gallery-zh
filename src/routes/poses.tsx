@@ -1,13 +1,15 @@
 import { ZoomViewport } from '@/components/common/ZoomViewport'
 import { useSuspenseQuery } from '@tanstack/react-query'
-import { createFileRoute } from '@tanstack/react-router'
+import { createFileRoute, Link } from '@tanstack/react-router'
 import {
+  CameraIcon,
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
   ExternalLinkIcon,
+  ListPlusIcon,
   PlusIcon,
   RotateCcwIcon,
   SearchIcon,
@@ -25,6 +27,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Skeleton } from '@/components/ui/skeleton'
 import { poseImagePath, poseThumbPath } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
+import { activeSet } from '@/lib/photoshoot'
+import { togglePoseInSet, usePhotoshoot } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { PoseGroup, PoseItem } from '@/types/gallery'
 import { localSearchText, poseName, t, term } from '@/i18n'
@@ -39,6 +43,9 @@ export const Route = createFileRoute('/poses')({
 function PosesPage() {
   const { data } = useSuspenseQuery(posesQuery)
   const { recipe, togglePose, safeMode, requestUnlockNsfw, poseDepthMode, setPoseDepthMode } = useStudio()
+  const poseSet = activeSet(usePhotoshoot().state)
+  const inSet = (item: PoseItem) => Boolean(poseSet?.poses.some((pose) => pose.id === item.id))
+  const toggleSet = (item: PoseItem) => void togglePoseInSet({ ...item, useDepth: poseDepthMode })
 
   const [line, setLine] = useState('')
   const [category, setCategory] = useState('all')
@@ -143,6 +150,14 @@ function PosesPage() {
         title={t('动作姿势库')}
         actions={
           <div className="flex flex-wrap items-center gap-2">
+            {poseSet && (
+              <Button size="sm" variant="outline" asChild>
+                <Link to="/photoshoot">
+                  <CameraIcon />
+                  <span className="max-w-32 truncate">{poseSet.name}</span> ({poseSet.poses.length})
+                </Link>
+              </Button>
+            )}
             {/* 素体白模 / 深度图 切换 */}
             <div className="inline-flex items-center rounded-lg border border-border/70 bg-muted p-0.5">
               <button
@@ -356,6 +371,22 @@ function PosesPage() {
                     {picked ? <CheckIcon className="size-3" /> : <PlusIcon className="size-3" />}
                     {picked ? t('已选') : t('加入配方')}
                   </button>
+                  <button
+                    type="button"
+                    aria-label={inSet(item) ? t('从选组移除：{name}', { name: poseName(item) }) : t('加入选组：{name}', { name: poseName(item) })}
+                    aria-pressed={inSet(item)}
+                    title={inSet(item) ? t('已在选组') : t('加入选组')}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggleSet(item)
+                    }}
+                    className={cn(
+                      'absolute right-2 bottom-2 rounded-lg p-1.5 text-white shadow transition',
+                      inSet(item) ? 'bg-emerald-600' : 'bg-black/75 hover:bg-primary'
+                    )}
+                  >
+                    {inSet(item) ? <CheckIcon className="size-3.5" /> : <ListPlusIcon className="size-3.5" />}
+                  </button>
                 </div>
 
                 <div className="px-1.5 pt-2.5 pb-1.5">
@@ -439,6 +470,22 @@ function PosesPage() {
                   >
                     {picked ? <CheckIcon className="size-3" /> : <PlusIcon className="size-3" />}
                     {picked ? t('已选') : t('加入配方')}
+                  </button>
+                  <button
+                    type="button"
+                    aria-label={inSet(item) ? t('从选组移除：{name}', { name: poseName(item) }) : t('加入选组：{name}', { name: poseName(item) })}
+                    aria-pressed={inSet(item)}
+                    title={inSet(item) ? t('已在选组') : t('加入选组')}
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      toggleSet(item)
+                    }}
+                    className={cn(
+                      'absolute right-2 bottom-2 rounded-lg p-1.5 text-white shadow transition',
+                      inSet(item) ? 'bg-emerald-600' : 'bg-black/75 hover:bg-primary'
+                    )}
+                  >
+                    {inSet(item) ? <CheckIcon className="size-3.5" /> : <ListPlusIcon className="size-3.5" />}
                   </button>
                 </div>
                 <div className="px-1.5 pt-2 pb-1">
@@ -589,6 +636,10 @@ function PosesPage() {
                     <Button onClick={() => togglePose(it)} variant={picked ? 'secondary' : 'default'}>
                       {picked ? <CheckIcon className="size-4" /> : <PlusIcon className="size-4" />}
                       {picked ? t('已在角色配方中（点击移除）') : t('加入角色配方（{mode}）', { mode: poseDepthMode ? t('深度图') : t('白模') })}
+                    </Button>
+                    <Button variant="outline" onClick={() => toggleSet(it)}>
+                      {inSet(it) ? <CheckIcon className="size-4" /> : <ListPlusIcon className="size-4" />}
+                      {inSet(it) ? t('已在选组（点击移除）') : t('加入选组')}
                     </Button>
                     <div className="grid grid-cols-2 gap-2">
                       <Button variant="outline" size="sm" asChild>

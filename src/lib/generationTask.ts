@@ -1,5 +1,6 @@
 import type { ComfyTaskHandle } from '@/services/aiGenerator'
 import type { PixAiTaskHandle } from '@/services/pixai'
+import type { JobTarget } from '@/lib/photoshoot'
 import type { GenerationSnapshot, ImageProviderId } from '@/types/gallery'
 
 export type TaskHandle = ComfyTaskHandle | PixAiTaskHandle
@@ -12,6 +13,8 @@ export interface ActiveTask {
   summary: string
   unknown?: boolean
   snapshot?: GenerationSnapshot
+  /** Set for photoshoot jobs; the result goes there instead of the studio history. */
+  target?: JobTarget
 }
 export function migrateActiveTask(record: ActiveTask): ActiveTask {
   if (!record.task || record.task.provider) return record

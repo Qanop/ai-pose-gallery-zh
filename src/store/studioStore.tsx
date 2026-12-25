@@ -1,6 +1,8 @@
 import { PIXAI_MODEL, PixAiRejectedError, PixAiTerminalError } from '@/services/aiShared'
 import { DEFAULT_API_CONFIG, mergeStoredConfig, shouldEnableProxyByDefault } from './studioConfig'
 import { GenerationBatch, type BatchProgress, type BatchSize, type GenerationOutcome } from '@/lib/generationBatch'
+import type { GenerationJob } from '@/lib/photoshoot'
+import { deliverJobResult } from './photoshootStore'
 import { migrateActiveTask, taskHistoryId, type ActiveTask } from '@/lib/generationTask'
 import { createContext, type ReactNode, useContext, useEffect, useEffectEvent, useRef, useState } from 'react'
 import { toast } from '@/lib/notifications'
@@ -99,6 +101,11 @@ interface StudioContextValue {
   pauseBatch: () => void
   resumeBatch: () => void
   cancelBatch: () => void
+  /** Photoshoot jobs of the current queue; empty while the studio's own batch runs. */
+  jobs: GenerationJob[]
+  /** Start a queue, or append to the running photoshoot queue. Returns false when nothing was queued. */
+  enqueueJobs: (jobs: GenerationJob[]) => boolean
+  skipFailed: () => void
   refreshStitchPreview: () => Promise<void>
   setRecipeMode: (mode: 'mix' | 'character') => void
   setCharacter: (item: CharacterCardItem | null) => void
@@ -204,6 +211,8 @@ export function StudioProvider({ children }: { children: ReactNode }) {
   const [batchSize, setBatchSize] = useState<BatchSize>(1)
   const batchRef = useRef<GenerationBatch | null>(null)
   const [batch, setBatch] = useState<BatchProgress | null>(null)
+  const jobsRef = useRef<GenerationJob[]>([])
+  const [jobs, setJobs] = useState<GenerationJob[]>([])
   const [activeTask, setActiveTask] = useState<ActiveTask | null>(null)
   const activeTaskRef = useRef<ActiveTask | null>(null)
   const trackingRef = useRef<AbortController | null>(null)
@@ -547,6 +556,11 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     signal.throwIfAborted()
     const imageUrl = await durableImage(result.imageUrl)
     signal.throwIfAborted()
+    if (record.target) {
+      await deliverJobResult(record.target, { imageUrl, model: result.modelUsed, provider: result.providerUsed, prompt: record.prompt })
+      await saveActive(null)
+      return
+    }
     setPreviewUrl(imageUrl)
     const id = taskHistoryId(record.task)
     await persistHistory((current) => {
@@ -619,11 +633,12 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener('online', resume); document.removeEventListener('visibilitychange', resume) }
   }, [idbHydrated, apiConfig.providers.comfyui.apiKey, apiConfig.providers.pixai.apiKey])
   useEffect(() => () => trackingRef.current?.abort(), [])
-  const generateOne = async (overridePrompt: string | undefined, batchSnapshot: Pick<ActiveTask, 'snapshot'>): Promise<GenerationOutcome | undefined> => {
+  const generateOne = async (overridePrompt: string | undefined, batchSnapshot: Pick<ActiveTask, 'snapshot'>, job?: GenerationJob): Promise<GenerationOutcome | undefined> => {
     if (!idbHydrated || isGeneratingRef.current) return
     if (activeTaskRef.current) { toast.error(t('存在待确认任务，请先恢复或明确放弃记录')); return }
-    const configSnapshot = apiConfig
-    const rawRecipeSnapshot = apiConfig.activeProvider === 'pixai' ? { ...recipe, workflowImages: {}, workflowImagesIdentity: undefined } : recipe
+    const configSnapshot = job?.config ?? apiConfig
+    const baseRecipe = job?.recipe ?? recipe
+    const rawRecipeSnapshot = configSnapshot.activeProvider === 'pixai' ? { ...baseRecipe, workflowImages: {}, workflowImagesIdentity: undefined } : baseRecipe
     const recipeSnapshot = effectiveRecipe(rawRecipeSnapshot)
     const finalPrompt = overridePrompt ?? customPrompt ?? buildRecipePrompt(recipeSnapshot, configSnapshot.stylePreset, configSnapshot.activeProvider === 'comfyui' && recipeSnapshot.workflowImagesIdentity === workflowIdentity(configSnapshot.comfyuiParams.workflowJson) ? Object.values(recipeSnapshot.workflowImages || {}) : [])
     let record: ActiveTask = {
@@ -631,6 +646,7 @@ export function StudioProvider({ children }: { children: ReactNode }) {
       baseUrl: configSnapshot.providers[configSnapshot.activeProvider].baseUrl,
       prompt: finalPrompt,
       summary: [recipeSnapshot.character?.姓名, recipeSnapshot.portrait?.发型名称, recipeSnapshot.costume?.服装名称, recipeSnapshot.pose?.姿势名称].filter(Boolean).join(' + ') || '自定义合成',
+      target: job?.target,
     }
     isGeneratingRef.current = true
     setIsGenerating(true)
@@ -701,6 +717,46 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     await queue.run()
   }
 
+  const enqueueJobs = (added: GenerationJob[]): boolean => {
+    if (!idbHydrated || !added.length) return false
+    if (batchRef.current && jobsRef.current.length) {
+      const next = [...jobsRef.current, ...added]
+      if (!batchRef.current.add(added.length)) { toast.error(t('队列正在取消，请稍后再试')); return false }
+      jobsRef.current = next
+      setJobs(next)
+      toast.success(t('已加入队列：{n} 张', { n: added.length }))
+      return true
+    }
+    if (batchRef.current || isGeneratingRef.current) { toast.error(t('请等待当前图片完成后再开始')); return false }
+    if (activeTaskRef.current) { toast.error(t('存在待确认任务，请先恢复或明确放弃记录')); return false }
+    jobsRef.current = added
+    setJobs(added)
+    let saved = 0
+    // One snapshot per job, reused only when that job is retried.
+    const snapshots: Pick<ActiveTask, 'snapshot'>[] = []
+    const queue = new GenerationBatch(added.length, async (index) => {
+      const job = jobsRef.current[index]
+      const outcome = (await generateOne(job.prompt, (snapshots[index] ??= {}), job)) ?? 'stop'
+      if (outcome === 'saved') {
+        saved++
+        delete snapshots[index]
+      }
+      return outcome
+    }, (progress) => {
+      setBatch(progress)
+      if (progress) return
+      const total = jobsRef.current.length
+      batchRef.current = null
+      jobsRef.current = []
+      setJobs([])
+      if (saved === total) toast.success(t('队列已完成：共 {n} 张', { n: total }))
+      else toast.info(t('队列已结束：完成 {saved} / {total} 张', { saved, total }))
+    })
+    batchRef.current = queue
+    void queue.run()
+    return true
+  }
+
   return (
     <StudioContext.Provider
       value={{
@@ -731,6 +787,9 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         pauseBatch: () => batchRef.current?.pause(),
         resumeBatch: () => { void batchRef.current?.run() },
         cancelBatch: () => batchRef.current?.cancel(),
+        jobs,
+        enqueueJobs,
+        skipFailed: () => { void batchRef.current?.skip() },
         refreshStitchPreview,
         setRecipeMode,
         setCharacter,

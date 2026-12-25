@@ -1,5 +1,8 @@
 export interface PoseItem {
-  source?: 'upload'
+  /** custom：由照片重建的白模姿势（图片为 data URL，深度图单独保存） */
+  source?: 'upload' | 'custom'
+  /** 仅 custom 姿势使用：重建后的深度图 */
+  深度图?: string
   /** 是否使用灰阶深度图（Depth Map）代替素体白模 */
   useDepth?: boolean
   id: string

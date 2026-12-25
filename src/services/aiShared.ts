@@ -265,7 +265,7 @@ export function buildRecipePrompt(recipe: RecipeState, stylePreset = 'realistic'
     clauses.push(
       active.pose.source === 'upload'
         ? `• 姿势：按照图${idx}中的人物动作和镜头角度摆姿势；仅参考姿势与构图，不复制图${idx}人物的外观与服装，${body}。`
-        : `• 姿势：按照图${idx}中人体模型的动作和镜头角度摆姿势（${active.pose.姿势名称}，${active.pose.角度}）；图${idx}只是动作示意，${body}。`
+        : `• 姿势：按照图${idx}中人体模型的动作和镜头角度摆姿势${active.pose.source === 'custom' ? '' : `（${active.pose.姿势名称}，${active.pose.角度}）`}；图${idx}只是动作示意，${body}。`
     )
     idx++
   }

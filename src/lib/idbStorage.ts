@@ -46,6 +46,19 @@ export async function idbSet<T>(key: string, value: T): Promise<void> {
   }
 }
 
+export async function idbDelete(keys: string[]): Promise<void> {
+  if (!keys.length) return
+  const db = await openDb()
+  try {
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction(STORE_NAME, 'readwrite')
+      for (const key of keys) tx.objectStore(STORE_NAME).delete(key)
+      tx.oncomplete = () => resolve()
+      tx.onerror = tx.onabort = () => reject(tx.error || new Error('浏览器存储写入失败'))
+    })
+  } finally { db.close() }
+}
+
 // 确认保存成功的操作必须等待事务提交。
 export async function idbWrite<T>(key: string, value: T): Promise<void> {
   const db = await openDb()
