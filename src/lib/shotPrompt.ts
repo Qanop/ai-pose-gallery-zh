@@ -52,6 +52,28 @@ export function canSplitSteps(recipe: RecipeState, config: ApiConfig): boolean {
 /** Drawn figures and character cards have proportions of their own. */
 export const canBeAdult = (config: ApiConfig) => promptFamily(config) === 'flux' && config.stylePreset !== 'chibi_box'
 
+export type ModelAge = 'young' | 'old'
+
+/** Library portraits say nothing about age. Character cards have one of their own, and an own photo keeps the age it shows. */
+export function canSetAge(recipe: RecipeState): boolean {
+  const { portrait } = effectiveRecipe(recipe)
+  return Boolean(portrait) && portrait?.source !== 'upload'
+}
+
+/** Without these words some faces come out 10 years older. FLUX.2 also adds years: 60 looks like 75, so the old model is 50. Both steps need them, because the second one draws the face again. */
+const AGE_WORDS: Record<ModelAge, { flux: string; keep: string; default: string }> = {
+  young: {
+    flux: 'The person is a young adult in their early twenties with smooth, even skin.',
+    keep: 'The person is a young adult in their early twenties and keeps the same face and smooth skin.',
+    default: '人物年龄：20 岁出头的成年人，皮肤光滑，五官与人像参考一致。',
+  },
+  old: {
+    flux: 'The person is about 50 years old, with the same facial features as in image 2, fine lines around the eyes and mouth and a few gray strands in the hair.',
+    keep: 'The person is about 50 years old and keeps the same face, fine lines and gray strands.',
+    default: '人物年龄：50 岁左右，眼角与嘴角有细纹，发间有少量灰白发丝，五官与人像参考一致。',
+  },
+}
+
 interface ShotOptions {
   /** FLUX.2 only: 2 poses the person first and dresses them after that. */
   steps?: 1 | 2
@@ -59,9 +81,11 @@ interface ShotOptions {
   adult?: boolean
   /** A scene picture comes with the other references. */
   place?: boolean
+  /** Used only where canSetAge allows it. */
+  age?: ModelAge
 }
 
-function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult = true, place = false }: ShotOptions): string {
+function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult = true, place = false, age = 'young' }: ShotOptions): string {
   const active = effectiveRecipe(recipe)
   const hair = active.portrait && active.portrait.source !== 'upload' && active.portrait.发型名称 !== '标准基础款' ? ` (${englishTerm(active.portrait.标题)})` : ''
   const outfit = active.costume && config.comfyuiParams.costumeNodeId !== 'none' ? active.costume : null
@@ -72,12 +96,14 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult
   const person = active.character
     ? 'Image 2 is a character sheet that shows the same person several times. Keep the face, hairstyle, hair color and body proportions. Do not copy its layout, labels or panels.'
     : `The person has the face, hairstyle${hair} and hair color of image 2.`
+  const aged = canSetAge(recipe) ? AGE_WORDS[age] : undefined
   const body = [
     `Turn the mannequin in image 1 into the person from image 2, as one finished ${picture}.`,
     'Trace the pose of image 1 exactly: head, shoulders, elbows, hands, knees and feet stay in the same places, same camera angle and framing.',
     `The pose: ${POSE_SLOT}.`,
     place ? PLACE_RULE : SUPPORT_RULE,
     person,
+    aged?.flux ?? '',
     adult && canBeAdult(config) && !active.character ? 'The body is that of an adult fashion model, 170 cm tall: small head, long neck, wide shoulders, long legs.' : '',
   ]
   const scene = `Scene: ${SCENE_SLOT}. The whole series has the same place, light and colors.`
@@ -97,6 +123,7 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult
       'The clothes bend and fold with the body. Image 2 shows only the clothes, not the pose.',
       LEGS_RULE,
       `Head, face, hair, arms, hands, knees and feet stay in the same places, same camera, light and background. ${place ? 'The place of image 1 with its ground and all objects stays the same; clothes that reach the ground lie flat on it.' : 'The floor under and around the person stays flat and empty; clothes that reach the floor lie flat on it.'}`,
+      aged?.keep ?? '',
       `One finished ${picture}. No text, logo or watermark.`,
     ].filter(Boolean).join('\n')
   }
@@ -121,6 +148,7 @@ export function shotPromptTemplate(recipe: RecipeState, config: ApiConfig, optio
   const pose: PoseItem = { id: 'template', 体系: '', 姿势编号: '', 分类: '', 姿势名称: POSE_SLOT, 角度: '', 缩略图: '', 原图: '', 检索: '' }
   return [
     buildRecipePrompt({ ...recipe, pose }, config.stylePreset, workflowImages),
+    ...(canSetAge(recipe) ? [AGE_WORDS[options.age ?? 'young'].default] : []),
     '同组写真：本图是同一组写真中的一张。整组的人物身份、发型、妆容、服装与配饰必须完全一致，只改变姿势与镜头角度。',
     `拍摄场景：${SCENE_SLOT}。整组使用同一场景、光线与色调。`,
   ].join('\n')
@@ -133,13 +161,18 @@ const BODY_POSITIONS: Record<string, string> = {
   坐位贴身: 'sitting flat on the floor', 背向坐位: 'sitting flat on the floor', 侧卧位: 'lying on the side', 立位: 'standing', 立位贴身: 'standing',
 }
 
+const viewWords = (angle: string) => {
+  const words = englishTerm(angle).toLowerCase()
+  return words.endsWith('view') ? words : `${words} view`
+}
+
 export function poseText(pose: PoseItem, family: PromptFamily = 'default'): string {
   if (pose.source === 'custom' || pose.姿势说明?.trim()) {
-    const angle = pose.source === 'custom' && pose.角度 ? (family === 'flux' ? `${englishTerm(pose.角度).toLowerCase()} view` : pose.角度) : ''
+    const angle = pose.source === 'custom' && pose.角度 ? (family === 'flux' ? viewWords(pose.角度) : pose.角度) : ''
     return [pose.姿势说明?.trim(), angle].filter(Boolean).join(family === 'flux' ? ', ' : '，')
   }
   if (family === 'default') return [pose.姿势名称, pose.角度].filter(Boolean).join('，')
-  return [BODY_POSITIONS[pose.分类], englishPoseName(pose), pose.角度 && `${englishTerm(pose.角度).toLowerCase()} view`].filter(Boolean).join(', ')
+  return [BODY_POSITIONS[pose.分类], englishPoseName(pose), pose.角度 && viewWords(pose.角度)].filter(Boolean).join(', ')
 }
 
 /** A line whose slot stays empty is left out, so nothing in the prompt points at missing information. */

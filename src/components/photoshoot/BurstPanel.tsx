@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { t } from '@/i18n'
 import { type BurstBlocker, burstJobs, patchSet, type PoseSet, type Shot, SHOTS_PER_POSE } from '@/lib/photoshoot'
-import { canBeAdult } from '@/lib/shotPrompt'
+import { canBeAdult, canSetAge, promptFamily } from '@/lib/shotPrompt'
 import { updatePhotoshoot } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { ApiConfig } from '@/types/gallery'
@@ -78,7 +78,7 @@ export function BurstBar({ onShowShots, ...props }: Omit<Props, 'startError'> & 
 }
 
 export function BurstPanel({ set, shots, blockers, start, checking, startError }: Props) {
-  const { batch, apiConfig } = useStudio()
+  const { batch, recipe, apiConfig } = useStudio()
   const burst = useBurst({ set, shots, blockers, checking })
   const { build, all, missing } = burst
 
@@ -93,6 +93,21 @@ export function BurstPanel({ set, shots, blockers, start, checking, startError }
                 <SelectTrigger aria-label={t('每个姿势的张数')} className="bg-background"><SelectValue /></SelectTrigger>
                 <SelectContent>{SHOTS_PER_POSE.map((n) => <SelectItem key={n} value={String(n)}>{t('{n} 张', { n })}</SelectItem>)}</SelectContent>
               </Select>
+            </div>
+          )}
+          {set && canSetAge(recipe) && (
+            <div className="grid gap-1.5 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>{t('模特年龄')}</span>
+                <Select value={set.age ?? 'young'} onValueChange={(value) => void updatePhotoshoot((state) => patchSet(state, set.id, { age: value === 'old' ? 'old' : undefined }))}>
+                  <SelectTrigger aria-label={t('模特年龄')} className="bg-background"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="young">{t('年轻（约 20 岁）')}</SelectItem>
+                    <SelectItem value="old">{t('年长（约 50 岁）')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {set.prompts?.[promptFamily(apiConfig)] !== undefined && <p className="text-xs text-muted-foreground">{t('连拍提示词已手动修改，年龄设置不会生效。点提示词的「重置」即可恢复。')}</p>}
             </div>
           )}
           {set && canBeAdult(apiConfig) && (

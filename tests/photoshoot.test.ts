@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupShotPrompt,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -17,7 +17,7 @@ import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
 import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
 import { zipFiles } from '../src/lib/zip'
-import { poseText, shotPromptTemplate } from '../src/lib/shotPrompt'
+import { poseText, promptSteps, shotPromptTemplate } from '../src/lib/shotPrompt'
 import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
 import { installedComfyPreset } from '../src/services/aiGenerator'
 import { COMFYUI_WORKFLOW_TEMPLATES, comfyPresetParams, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '../src/services/aiShared'
@@ -529,4 +529,25 @@ test('the box around a drawing', () => {
   const box = figureBox(pixels)!
   assert.ok(box.x <= 110 && box.x + box.width >= 190 && box.y + box.height >= 370)
   assert.equal(figureBox({ data: new Uint8ClampedArray(40 * 40 * 4).fill(255), width: 40, height: 40 }), null)
+})
+
+test('library portraits are young unless the group asks for an old model; other pictures keep their age', () => {
+  const flux = comfyConfig('flux2klein_3img')
+  const set = group().sets[0]
+  const face = (source?: 'upload') => ({ ...recipe, portrait: { ...recipe.portrait!, source } })
+  const worn = { ...face(), costume: customOutfit('o', 'Coat', 'data:,O', 'coat') }
+  const [person, clothes] = promptSteps(groupShotPrompt(worn, flux, set, set.poses[0]))
+  // The second step draws the face again, so it has to know the age too.
+  for (const text of [person, clothes]) assert.match(text!, /early twenties/)
+  const old = groupShotPrompt(worn, flux, { ...set, age: 'old' }, set.poses[0])
+  assert.match(old, /50 years old[\s\S]*---[\s\S]*50 years old/)
+  assert.doesNotMatch(old, /early twenties/)
+  assert.match(groupShotPrompt(face(), withKey('gemini'), set, set.poses[0]), /20 岁出头的成年人/)
+  assert.match(groupShotPrompt(face(), withKey('gemini'), { ...set, age: 'old' }, set.poses[0]), /50 岁左右/)
+  for (const config of [flux, withKey('gemini')]) assert.doesNotMatch(groupShotPrompt(face('upload'), config, { ...set, age: 'old' }, set.poses[0]), /years old|twenties|人物年龄/)
+})
+
+test('an angle that is called a view is not named twice', () => {
+  for (const angle of ['正面', '斜侧', '侧面', '俯视', '仰视']) assert.doesNotMatch(poseText({ ...customPose('p', 'P', 'data:,M', 'sitting'), 角度: angle }, 'flux'), /view view/)
+  assert.match(poseText({ ...customPose('p', 'P', 'data:,M', 'sitting'), 角度: '斜侧' }, 'flux'), /view$/)
 })

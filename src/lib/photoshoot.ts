@@ -3,7 +3,7 @@ import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWork
 import type { Angle } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
+import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -28,6 +28,8 @@ export interface PoseSet {
   steps?: 1 | 2
   /** FLUX.2 only: 'adult' (default) sends the poses with the proportions of an adult, 'drawing' as they are drawn. */
   body?: 'adult' | 'drawing'
+  /** Missing means young. Only library portraits follow it. */
+  age?: ModelAge
   /** Edited prompt templates. Missing means the automatic one, which follows the model and outfit. */
   prompts?: Partial<Record<PromptFamily, string>>
   poses: PoseItem[]
@@ -246,7 +248,7 @@ function withScene(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null)
 
 /** The automatic prompt of a group, before the slots are filled. */
 export function groupTemplate(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null): string {
-  return shotPromptTemplate(withScene(recipe, config, set), config, { steps: set?.steps, adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)) })
+  return shotPromptTemplate(withScene(recipe, config, set), config, { steps: set?.steps, adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)), age: set?.age })
 }
 
 function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
