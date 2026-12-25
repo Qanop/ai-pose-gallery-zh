@@ -177,7 +177,7 @@ function ShotCard({ shot, name, onZoom, onFix }: { shot: Shot; name: string; onZ
       </button>
       <div className="mt-2 truncate text-xs font-medium" title={name}>{name}</div>
       {look && <div className="mt-0.5 truncate text-xs text-muted-foreground" title={look}>{look}</div>}
-      <time dateTime={new Date(shot.createdAt).toISOString()} className="mt-0.5 block text-xs text-muted-foreground tabular-nums">{shotTime(shot)}</time>
+      <time dateTime={new Date(shot.createdAt).toISOString()} className="mt-0.5 block text-xs text-muted-foreground tabular-nums">{[shot.place?.name, shotTime(shot)].filter(Boolean).join(' · ')}</time>
       <div className="mt-1.5 flex gap-1">
         <Button variant="outline" className="flex-1" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>
         <Button size="icon" variant="outline" asChild><a href={url || undefined} download={`photoshoot-${shot.id}.${extension}`} aria-label={t('下载')}><DownloadIcon /></a></Button>
@@ -197,7 +197,7 @@ function ShotViewer({ shot, earlier, title, onStep, onFix, onClose }: { shot: Sh
       open
       imageUrl={url}
       title={title}
-      subtitle={[lookName(shot), shotTime(shot)].filter(Boolean).join(' · ')}
+      subtitle={[lookName(shot), shot.place?.name, shotTime(shot)].filter(Boolean).join(' · ')}
       onOpenChange={(open) => !open && onClose()}
       onPrevious={onStep && (() => onStep(-1))}
       onNext={onStep && (() => onStep(1))}

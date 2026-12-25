@@ -66,27 +66,22 @@ export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Prop
       )}
 
       {set && (
-        <div className="grid min-w-0 gap-3 @lg/section:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-          <Field label={t('选组名称')} htmlFor="set-name">
-            <div className="flex gap-1.5">
-              <Input id="set-name" value={set.name} onChange={(e) => void updatePhotoshoot((state) => patchSet(state, set.id, { name: e.target.value }))} />
-              <Button
-                variant="ghost"
-                size="icon"
-                aria-label={t('删除选组')}
-                disabled={setBusy}
-                onClick={() => {
-                  if (window.confirm(t('删除选组「{name}」及其中的全部写真？此操作无法撤销。', { name: set.name }))) void deleteSet(set.id)
-                }}
-              >
-                <Trash2Icon />
-              </Button>
-            </div>
-          </Field>
-          <Field label={t('拍摄场景（整组共用，可留空）')} htmlFor="set-scene">
-            <Input id="set-scene" value={set.scene} placeholder={t('例如：海边日落，暖色逆光，浅景深')} onChange={(e) => void updatePhotoshoot((state) => patchSet(state, set.id, { scene: e.target.value }))} />
-          </Field>
-        </div>
+        <Field label={t('选组名称')} htmlFor="set-name">
+          <div className="flex gap-1.5">
+            <Input id="set-name" value={set.name} onChange={(e) => void updatePhotoshoot((state) => patchSet(state, set.id, { name: e.target.value }))} />
+            <Button
+              variant="ghost"
+              size="icon"
+              aria-label={t('删除选组')}
+              disabled={setBusy}
+              onClick={() => {
+                if (window.confirm(t('删除选组「{name}」及其中的全部写真？此操作无法撤销。', { name: set.name }))) void deleteSet(set.id)
+              }}
+            >
+              <Trash2Icon />
+            </Button>
+          </div>
+        </Field>
       )}
 
       <div className="flex flex-wrap items-center gap-1.5">

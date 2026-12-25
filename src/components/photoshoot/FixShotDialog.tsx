@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { poseName, t } from '@/i18n'
-import { groupShotPrompt, type PoseSet, type Shot, shotJob } from '@/lib/photoshoot'
+import { groupShotPrompt, type PoseSet, promptStillFits, type Shot, shotJob } from '@/lib/photoshoot'
 import { poseImagePath, referenceImageUrl } from '@/lib/recipeImages'
 import { promptFamily } from '@/lib/shotPrompt'
 import { useShotImage } from '@/store/photoshootStore'
@@ -29,8 +29,8 @@ export function FixShotDialog({ shot, set, pose, start, onClose }: Props) {
   const family = promptFamily(apiConfig)
   // Loaded here: the preview that opened this dialog releases its own copy when it closes.
   const { url: imageUrl } = useShotImage(shot.id)
-  // A prompt written for another image order would mix up the references.
-  const [prompt, setPrompt] = useState(() => (shot.family === family ? shot.prompt : groupShotPrompt(recipe, apiConfig, set, pose)))
+  // A prompt written for another image order or scene would mix up the references.
+  const [prompt, setPrompt] = useState(() => (promptStillFits(shot, apiConfig, set) ? shot.prompt : groupShotPrompt(recipe, apiConfig, set, pose)))
   const automatic = groupShotPrompt(recipe, apiConfig, set, pose)
   return (
     <Dialog open onOpenChange={(open) => !open && onClose(false)}>

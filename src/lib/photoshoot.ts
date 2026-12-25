@@ -2,15 +2,26 @@
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, shotPromptTemplate } from '@/lib/shotPrompt'
+import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
+
+/** A studio or location without people. */
+export interface SceneItem {
+  id: string
+  name: string
+  url: string
+  /** What the prompt says about it. */
+  words?: string
+}
 
 export interface PoseSet {
   id: string
   name: string
   /** Shared by every shot of the group so the set looks like one session. */
   scene: string
+  /** Every shot of the group is taken here. Missing means a plain studio background, or what `scene` says. */
+  sceneImage?: SceneItem
   shotsPerPose: number
   /** FLUX.2 only: 2 (default) poses the person first and dresses them after that, 1 does both at once. */
   steps?: 1 | 2
@@ -34,6 +45,8 @@ export interface Shot {
   /** Which image order the prompt was written for. */
   family?: PromptFamily
   look?: ShotLook
+  /** The scene picture it was made with. */
+  place?: { id: string; name: string }
   /** Not opened yet; also ends when the next images are started. */
   isNew?: boolean
   favorite?: boolean
@@ -78,9 +91,10 @@ export type PosePhoto = SourcePhoto
 
 /** Where a finished image goes. Stored with the active task, so a resumed task still finds its place. */
 export type JobTarget =
-  | { kind: 'shot'; setId: string; poseId: string; family?: PromptFamily; prompt?: string; look?: ShotLook; fixOf?: string }
+  | { kind: 'shot'; setId: string; poseId: string; family?: PromptFamily; prompt?: string; look?: ShotLook; place?: Shot['place']; fixOf?: string }
   | { kind: 'proposal'; photoId: string }
   | { kind: 'outfit'; photoId: string }
+  | { kind: 'scene'; photoId: string }
   | { kind: 'depth'; setId: string; poseId: string }
 
 export interface GenerationJob {
@@ -215,29 +229,65 @@ export function markSeen(state: PhotoshootState, setId: string, ids?: string[]):
   return state.shots.some(applies) ? { ...state, shots: state.shots.map((shot) => (applies(shot) ? { ...shot, isNew: undefined } : shot)) } : state
 }
 
+/** The scene picture, when the service can use one. */
+const scenePicture = (config: ApiConfig, set?: PoseSet | null) => (set?.sceneImage && takesScenePicture(config) ? set.sceneImage : undefined)
+
+/** Other services than FLUX.2 take the scene as one more reference. */
+function withScene(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null): RecipeState {
+  const scene = scenePicture(config, set)
+  if (!scene || promptFamily(config) === 'flux') return recipe
+  return { ...recipe, extraImages: [...(recipe.extraImages ?? []), { id: scene.id, name: '场景', url: scene.url }] }
+}
+
+/** The automatic prompt of a group, before the slots are filled. */
+export function groupTemplate(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null): string {
+  return shotPromptTemplate(withScene(recipe, config, set), config, { steps: set?.steps, adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)) })
+}
+
+function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
+  const family = promptFamily(config)
+  const words = [set.sceneImage?.words, set.scene].map((text) => text?.trim()).filter(Boolean).join(family === 'flux' ? ', ' : '，')
+  // In two steps the outfit comes later, so the scene is the third image; in one step it follows the outfit.
+  const number = canSplitSteps(recipe, config) && !promptSteps(template)[1] ? 4 : 3
+  return fillShotPrompt(template, pose, scenePicture(config, set) ? scenePictureText(family, number, words) : words, family)
+}
+
 /** `prompt` replaces the group's prompt for this shot only; `fixOf` is the shot it should improve. */
 export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem, prompt?: string, fixOf?: string): GenerationJob {
   const family = promptFamily(config)
   // An own prompt may contain slots too, for example when it was copied from the group.
-  const full = prompt === undefined ? groupShotPrompt(recipe, config, set, pose) : fillShotPrompt(prompt, pose, set.scene, family)
+  const full = prompt === undefined ? groupShotPrompt(recipe, config, set, pose) : fillGroupPrompt(prompt, recipe, config, set, pose)
   const look = shotLook(recipe)
+  const scene = scenePicture(config, set)
   const [first, dressing] = family === 'flux' && canSplitSteps(recipe, config) ? promptSteps(full) : [full, undefined]
+  const ordered = poseFirstConfig(config, dressing, { characterSheet: Boolean(effectiveRecipe(recipe).character), scene: scene !== undefined })
   return {
     label: pose.姿势名称,
-    recipe: { ...recipe, pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' } },
+    recipe: {
+      ...withScene(recipe, config, set),
+      pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' },
+      ...(scene && family === 'flux' && {
+        workflowImages: { [SCENE_NODE]: { id: scene.id, name: scene.name, url: scene.url } },
+        workflowImagesIdentity: workflowIdentity(ordered.comfyuiParams.workflowJson),
+      }),
+    },
     prompt: first,
-    config: poseFirstConfig(config, dressing, Boolean(effectiveRecipe(recipe).character)),
+    config: ordered,
     // The shot keeps both steps, so Fix can edit them.
-    target: { kind: 'shot', setId: set.id, poseId: pose.id, family, ...(look && { look }), ...(fixOf && { fixOf }), ...(dressing ? { prompt: full } : {}) },
+    target: {
+      kind: 'shot', setId: set.id, poseId: pose.id, family, ...(look && { look }), ...(scene && { place: { id: scene.id, name: scene.name } }),
+      ...(fixOf && { fixOf }), ...(dressing ? { prompt: full } : {}),
+    },
   }
 }
 
-export const shotOptions = (set?: PoseSet | null) => ({ steps: set?.steps, adult: set?.body !== 'drawing' })
-
 export function groupShotPrompt(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
-  const family = promptFamily(config)
-  return fillShotPrompt(set.prompts?.[family] ?? shotPromptTemplate(recipe, config, shotOptions(set)), pose, set.scene, family)
+  return fillGroupPrompt(set.prompts?.[promptFamily(config)] ?? groupTemplate(recipe, config, set), recipe, config, set, pose)
 }
+
+/** A prompt fits another shot only with the same image order and the same scene picture. */
+export const promptStillFits = (shot: Shot, config: ApiConfig, set: PoseSet) =>
+  shot.family === promptFamily(config) && shot.place?.id === scenePicture(config, set)?.id
 
 /** One job per shot, pose after pose. `onlyMissing` leaves out shots that already exist, to continue a stopped burst. */
 export function burstJobs(params: { recipe: RecipeState; config: ApiConfig; set: PoseSet; poses?: PoseItem[]; shots?: Shot[]; onlyMissing?: boolean; perPose?: number }): GenerationJob[] {

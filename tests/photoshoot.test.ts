@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -11,6 +11,7 @@ import en from '../src/i18n/locales/en'
 import th from '../src/i18n/locales/th'
 import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose } from '../src/lib/poseDescription'
 import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
+import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
 import { findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
@@ -392,4 +393,82 @@ test('downloads keep the gallery order in names every system accepts', async () 
   const end = zip.length - 22
   assert.equal(view.getUint32(end, true), 0x06054b50)
   assert.equal(view.getUint32(view.getUint32(end + 16, true), true), 0x02014b50)
+})
+
+const fluxConfig: ApiConfig = { ...DEFAULT_API_CONFIG, activeProvider: 'comfyui', comfyuiParams: { ...DEFAULT_API_CONFIG.comfyuiParams, ...comfyPresetParams('flux2klein_3img') } }
+const loft = newScene('loft', 'Loft', 'data:image/png;base64,AA', ' old brick loft ')
+const dressed: RecipeState = { ...recipe, costume: customOutfit('o', 'Blazer', 'data:image/png;base64,BB', 'beige blazer') }
+
+test('without a scene a group keeps the plain studio and the same workflow', () => {
+  const set = group().sets[0]
+  const job = shotJob(dressed, fluxConfig, set, set.poses[0])
+  assert.match(job.prompt, /plain light gray studio background/)
+  assert.equal(job.recipe.workflowImages, undefined)
+  assert.equal(JSON.parse(job.config.comfyuiParams.workflowJson)['70'], undefined)
+  assert.equal(job.target.kind === 'shot' && job.target.place, undefined)
+})
+
+test('a scene picture is the third image of the pose step and stays during the outfit step', () => {
+  const set = { ...group().sets[0], sceneImage: loft, scene: 'evening' }
+  const job = shotJob(dressed, fluxConfig, set, set.poses[0])
+  const workflow = JSON.parse(job.config.comfyuiParams.workflowJson)
+  assert.equal(workflow['70'].class_type, 'LoadImage')
+  assert.equal(job.recipe.workflowImages?.['70']?.url, loft.url)
+  assert.equal(job.recipe.workflowImagesIdentity, workflowIdentity(job.config.comfyuiParams.workflowJson))
+  // Follow the first pass from its guider back to the prompt: scene, person, pose.
+  const isScene = (id: string) => workflow[id].inputs.latent[0] === '702'
+  const chain = workflow['703'].inputs.conditioning[0]
+  assert.equal(workflow[chain].class_type, 'ReferenceLatent')
+  assert.equal(isScene('703'), true)
+  assert.ok(Object.values<any>(workflow).some((node) => node.class_type === 'CFGGuider' && node.inputs.positive[0] === '703'))
+  assert.match(job.prompt, /the place of image 3 surrounds the person.*\(old brick loft, evening\)/)
+  assert.doesNotMatch(job.prompt, /flat and empty|plain light gray studio/)
+  assert.ok(job.target.kind === 'shot' && job.target.prompt?.includes('The place of image 1 with its ground'))
+  assert.deepEqual(job.target.kind === 'shot' && job.target.place, { id: 'loft', name: 'Loft' })
+})
+
+test('the scene is the fourth image when pose and outfit are made in one step', () => {
+  const set = { ...group().sets[0], sceneImage: loft, steps: 1 as const }
+  assert.match(shotJob(dressed, fluxConfig, set, set.poses[0]).prompt, /the place of image 4/)
+  assert.match(shotJob(recipe, fluxConfig, set, set.poses[0]).prompt, /the place of image 3/)
+})
+
+test('an edited group prompt and a fix prompt use the scene picture too', () => {
+  const set = { ...group().sets[0], sceneImage: loft, prompts: { flux: 'Mine. Scene: {scene}.' } }
+  assert.match(shotJob(recipe, fluxConfig, set, set.poses[0]).prompt, /^Mine\. Scene: the place of image 3/)
+  assert.match(shotJob(recipe, fluxConfig, set, set.poses[0], 'Fix {scene}').prompt, /^Fix the place of image 3/)
+})
+
+test('other services get the scene as the last reference, or only its description', () => {
+  const set = { ...group().sets[0], sceneImage: loft }
+  const gemini = shotJob(recipe, withKey('gemini'), set, set.poses[0])
+  assert.deepEqual(gemini.recipe.extraImages?.map((image) => image.url), [loft.url])
+  assert.match(gemini.prompt, /最后一张参考图所示的地点/)
+  const pixai = shotJob(recipe, withKey('pixai'), set, set.poses[0])
+  assert.equal(pixai.recipe.extraImages?.length ?? 0, 0)
+  assert.match(pixai.prompt, /old brick loft/)
+  assert.doesNotMatch(pixai.prompt, /最后一张参考图/)
+  assert.equal(pixai.target.kind === 'shot' && pixai.target.place, undefined)
+})
+
+test('the prompt of a shot is reused only in the same scene', () => {
+  const set = group().sets[0]
+  const made: Shot = { ...shot('a'), family: 'flux' }
+  assert.equal(promptStillFits(made, fluxConfig, set), true)
+  assert.equal(promptStillFits(made, fluxConfig, { ...set, sceneImage: loft }), false)
+  assert.equal(promptStillFits({ ...made, place: { id: 'loft', name: 'Loft' } }, fluxConfig, { ...set, sceneImage: loft }), true)
+})
+
+test('scenes are extracted without people, in the shape of the photo, with or without the lights', () => {
+  const photo: ScenePhoto = { id: 'p', name: 'Studio', url: 'data:image/png;base64,CC', aspect: 'landscape', proposals: [] }
+  const jobs = sceneJobs(photo, 3, fluxConfig)
+  assert.equal(jobs.length, 3)
+  assert.deepEqual(jobs[0].target, { kind: 'scene', photoId: 'p' })
+  assert.match(jobs[0].prompt, /Remove every person/)
+  assert.match(jobs[0].prompt, /Also remove all lamps/)
+  assert.doesNotMatch(jobs[0].prompt, /\{scene\}|\{lights\}|About the place/)
+  assert.match(sceneJobs({ ...photo, keepLights: true, hint: 'brick loft' }, 1, fluxConfig)[0].prompt, /tripods and backdrops stay[^]*About the place: brick loft\./)
+  const gemini = sceneJobs(photo, 1, withKey('gemini'))[0]
+  assert.equal(gemini.config.geminiParams.aspectRatio, '4:3')
+  assert.equal(gemini.recipe.pose?.原图, photo.url)
 })

@@ -2,8 +2,8 @@ import { PromptEditor } from '@/components/common/PromptEditor'
 import { Section } from '@/components/common/FormSection'
 import { useFold } from '@/components/common/useFold'
 import { t } from '@/i18n'
-import { patchSet, type PoseSet, shotOptions } from '@/lib/photoshoot'
-import { canSplitSteps, promptFamily, promptSteps, shotPromptTemplate } from '@/lib/shotPrompt'
+import { groupTemplate, patchSet, type PoseSet } from '@/lib/photoshoot'
+import { canSplitSteps, promptFamily, promptSteps } from '@/lib/shotPrompt'
 import { cn } from '@/lib/utils'
 import { updatePhotoshoot } from '@/store/photoshootStore'
 import { recordPrompt } from '@/store/promptVersionStore'
@@ -14,7 +14,7 @@ export function PromptPanel({ set }: { set: PoseSet | null }) {
   const { recipe, apiConfig } = useStudio()
   const family = promptFamily(apiConfig)
   const edited = set?.prompts?.[family]
-  const automatic = shotPromptTemplate(recipe, apiConfig, shotOptions(set))
+  const automatic = groupTemplate(recipe, apiConfig, set)
   const splitting = canSplitSteps(recipe, apiConfig)
   const twoSteps = promptSteps(edited ?? automatic)[1] !== undefined
   const fold = useFold('burst-prompt', false)

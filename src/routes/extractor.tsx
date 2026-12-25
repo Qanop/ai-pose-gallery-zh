@@ -1,5 +1,5 @@
 import { createFileRoute, Link } from '@tanstack/react-router'
-import { PersonStandingIcon, ShirtIcon } from 'lucide-react'
+import { ImageIcon, PersonStandingIcon, ShirtIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Field, Section } from '@/components/common/FormSection'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -7,6 +7,7 @@ import { PromptEditor } from '@/components/common/PromptEditor'
 import { useImageZoom } from '@/components/common/useImageZoom'
 import { OutfitPanel } from '@/components/extractor/OutfitPanel'
 import { PosePanel } from '@/components/extractor/PosePanel'
+import { ScenePhotoPanel } from '@/components/extractor/ScenePhotoPanel'
 import { QueueProblems, QueueStatus } from '@/components/photoshoot/QueueStatus'
 import { useStartJobs } from '@/components/photoshoot/useStartJobs'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -14,6 +15,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { t } from '@/i18n'
 import { outfitTemplate } from '@/lib/outfitExtract'
 import { burstBlockers, mannequinTemplate } from '@/lib/photoshoot'
+import type { PromptKind } from '@/lib/promptImprovements'
+import { sceneTemplate } from '@/lib/sceneExtract'
 import { type PromptFamily, promptFamily } from '@/lib/shotPrompt'
 import { cn } from '@/lib/utils'
 import { PROVIDER_META } from '@/services/aiShared'
@@ -22,11 +25,22 @@ import { recordPrompt } from '@/store/promptVersionStore'
 import { useStudio } from '@/store/studioStore'
 import type { ApiConfig, ImageProviderId } from '@/types/gallery'
 
-const TABS = [{ id: 'poses', label: '姿势', icon: PersonStandingIcon }, { id: 'outfits', label: '服装', icon: ShirtIcon }] as const
+const TABS = [
+  { id: 'poses', label: '姿势', icon: PersonStandingIcon, kind: 'pose', template: mannequinTemplate, Panel: PosePanel },
+  { id: 'outfits', label: '服装', icon: ShirtIcon, kind: 'outfit', template: outfitTemplate, Panel: OutfitPanel },
+  { id: 'scenes', label: '场景', icon: ImageIcon, kind: 'scene', template: sceneTemplate, Panel: ScenePhotoPanel },
+] as const
+type Tab = (typeof TABS)[number]['id']
+
+const promptHelp = (kind: PromptKind) => {
+  if (kind === 'pose') return t('用于之后生成的候选。{pose} 会换成描述，{focus} 会换成每张重点核对的部位。', { pose: '{pose}', focus: '{focus}' })
+  if (kind === 'outfit') return t('用于之后生成的候选。{outfit} 会换成描述，{style} 会换成所选的服装类型。', { outfit: '{outfit}', style: '{style}' })
+  return t('用于之后生成的候选。{scene} 会换成描述，{lights} 会换成对灯具的处理方式。', { scene: '{scene}', lights: '{lights}' })
+}
 
 export const Route = createFileRoute('/extractor')({
   staticData: { title: '参考提取台' },
-  validateSearch: (search): { tab?: 'poses' | 'outfits' } => (search.tab === 'outfits' || search.tab === 'poses' ? { tab: search.tab } : {}),
+  validateSearch: (search): { tab?: Tab } => { const tab = TABS.find((item) => item.id === search.tab); return tab ? { tab: tab.id } : {} },
   component: ExtractorPage,
 })
 
@@ -40,12 +54,12 @@ function ExtractorPage() {
 
   if (!hydrated || !loaded) return <Skeleton className="h-[540px] rounded-[22px]" />
 
-  const kind = tab === 'poses' ? 'pose' : 'outfit'
+  const { kind, template: templateOf, Panel } = TABS.find((item) => item.id === tab)!
   // With ComfyUI the extractor runs an installed workflow of its own, so after the first start the prompt of that model is shown.
   const service = `${apiConfig.activeProvider}:${apiConfig.comfyuiParams.workflowPreset}`
   const family = used?.service === service ? used.family : promptFamily(apiConfig)
   const key = `${kind}:${family}`
-  const automatic = tab === 'poses' ? mannequinTemplate(family) : outfitTemplate(family)
+  const automatic = templateOf(family)
   const template = prompts[key]
   const blockers = burstBlockers(recipe, apiConfig).filter((item) => item.kind === 'key')
   const canGenerate = !checking && !blockers.length && (jobs.length > 0 ? batch?.status !== 'cancelling' : !batch && !activeTask && !isGenerating)
@@ -62,23 +76,21 @@ function ExtractorPage() {
 
   return (
     <>
-      <PageHeader title={t('参考提取台')} description={t('把照片与插画变成可重复使用的姿势和服装参考。')} />
+      <PageHeader title={t('参考提取台')} description={t('把照片与插画变成可重复使用的姿势、服装和场景参考。')} />
       <nav aria-label={t('提取内容')} className="flex w-full gap-1 rounded-xl bg-muted p-1 sm:w-fit">
         {TABS.map(({ id, label, icon: Icon }) => (
           <Link key={id} to="/extractor" search={{ tab: id }} replace aria-current={tab === id ? 'page' : undefined}
-            className={cn('flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-5 text-sm font-medium transition', tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+            className={cn('flex min-h-10 flex-1 items-center justify-center gap-2 rounded-lg px-3 text-sm sm:px-5 font-medium transition', tab === id ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
             <Icon className="size-4" />{t(label)}
           </Link>
         ))}
       </nav>
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-8">
-          {tab === 'poses' ? <PosePanel {...panel} /> : <OutfitPanel {...panel} />}
+          <Panel {...panel} />
           <Section
             title={t('提取提示词')}
-            desc={tab === 'poses'
-              ? t('用于之后生成的候选。{pose} 会换成描述，{focus} 会换成每张重点核对的部位。', { pose: '{pose}', focus: '{focus}' })
-              : t('用于之后生成的候选。{outfit} 会换成描述，{style} 会换成所选的服装类型。', { outfit: '{outfit}', style: '{style}' })}
+            desc={promptHelp(kind)}
             className="@lg/section:grid-cols-1"
           >
             <PromptEditor key={key} scope={key} kind={kind} family={family} value={template ?? automatic} automatic={automatic} label={t('提取提示词')} rows={9} onChange={(text) => void setExtractPrompt(key, text)} />

@@ -1,6 +1,6 @@
 // One-click additions that fix what usually goes wrong. Each one is a plain line, so it can be edited or removed again.
 
-export type PromptKind = 'shot' | 'pose' | 'outfit'
+export type PromptKind = 'shot' | 'pose' | 'outfit' | 'scene'
 
 export interface Improvement {
   /** Source string for the button. */
@@ -25,6 +25,12 @@ export const IMPROVEMENTS: Record<PromptKind, Improvement[]> = {
     { label: '去掉服装与头发', flux: 'Remove every trace of hair, clothes, straps, seams, shoes and jewelry.', default: '• 彻底去掉头发、衣服、肩带、缝线、鞋子与首饰。' },
     { label: '线条更干净', flux: 'Few clean black lines of even width, no sketch lines.', default: '• 线条少而干净，粗细均匀，没有草稿线。' },
     { label: '保持取景', flux: 'The mannequin has the same size and position in the frame as the person in the photo.', default: '• 人体模型在画面中的大小与位置与照片中的人物一致。' },
+  ],
+  scene: [
+    { label: '去掉所有杂物', flux: 'Remove bags, bottles, boxes, cables and other loose things lying around.', default: '• 移除包、瓶子、箱子、线缆等散落的杂物。' },
+    { label: '地面留空', flux: 'The middle of the ground is free, with enough open space for one person.', default: '• 画面中央的地面留空，足够一个人站立或坐下。' },
+    { label: '光线一致', flux: 'Exactly the same light direction, brightness and color temperature as in the photo.', default: '• 光线方向、亮度与色温与照片完全一致。' },
+    { label: '细节清晰', flux: 'Everything is sharp and detailed, with realistic materials.', default: '• 画面清晰，材质细节真实。' },
   ],
   outfit: [
     { label: '含鞋子与配饰', flux: 'Include the shoes and every accessory that is visible in the picture.', default: '• 包含鞋子与图中可见的全部配饰。' },

@@ -3,8 +3,9 @@ import { idbDelete, idbRead, idbWrite } from '@/lib/idbStorage'
 import { toast } from '@/lib/notifications'
 import {
   activeSet, addPoses, createSet, EMPTY_PHOTOSHOOT, type JobTarget, patchPose, type PhotoshootState, type PosePhoto,
-  removePose, removeSet, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
+  removePose, removeSet, type SceneItem, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
 } from '@/lib/photoshoot'
+import type { ScenePhoto } from '@/lib/sceneExtract'
 import { zipFiles } from '@/lib/zip'
 import type { OutfitPhoto } from '@/lib/outfitExtract'
 import { loadImage } from '@/services/aiShared'
@@ -17,6 +18,8 @@ const photos = createPersistedStore<PosePhoto[]>('pose_atlas_pose_photos_v1', []
 
 const outfitPhotos = createPersistedStore<OutfitPhoto[]>('pose_atlas_outfit_photos_v1', [])
 const myOutfits = createPersistedStore<CostumeItem[]>('pose_atlas_my_outfits_v1', [])
+const scenePhotos = createPersistedStore<ScenePhoto[]>('pose_atlas_scene_photos_v1', [])
+const myScenes = createPersistedStore<SceneItem[]>('pose_atlas_my_scenes_v1', [])
 /** Edited extraction prompts, keyed by kind and prompt family. Missing means the automatic one. */
 const extractPrompts = createPersistedStore<Record<string, string | undefined>>('pose_atlas_extract_prompts_v1', {})
 
@@ -24,6 +27,8 @@ export const usePhotoshoot = photoshoot.use
 export const usePosePhotos = photos.use
 export const useOutfitPhotos = outfitPhotos.use
 export const useMyOutfits = myOutfits.use
+export const useScenePhotos = scenePhotos.use
+export const useMyScenes = myScenes.use
 export const useExtractPrompts = extractPrompts.use
 
 const reportFailure = () => { toast.error(t('写真会话保存失败，请检查浏览器存储空间')) }
@@ -38,6 +43,15 @@ export function updatePosePhotos(change: (state: PosePhoto[]) => PosePhoto[]) {
 
 export const updateOutfitPhotos = (change: (state: OutfitPhoto[]) => OutfitPhoto[]) => outfitPhotos.update(change).catch(reportFailure)
 export const updateMyOutfits = (change: (state: CostumeItem[]) => CostumeItem[]) => myOutfits.update(change).catch(reportFailure)
+export const updateScenePhotos = (change: (state: ScenePhoto[]) => ScenePhoto[]) => scenePhotos.update(change).catch(reportFailure)
+export const updateMyScenes = (change: (state: SceneItem[]) => SceneItem[]) => myScenes.update(change).catch(reportFailure)
+/** Groups keep a copy of their scene, so a new name or description goes there too. */
+export async function editScene(id: string, change: Partial<Pick<SceneItem, 'name' | 'words'>>) {
+  await updateMyScenes((list) => list.map((scene) => (scene.id === id ? { ...scene, ...change } : scene)))
+  if (photoshoot.get().sets.some((set) => set.sceneImage?.id === id)) {
+    await updatePhotoshoot((state) => ({ ...state, sets: state.sets.map((set) => (set.sceneImage?.id === id ? { ...set, sceneImage: { ...set.sceneImage, ...change } } : set)) }))
+  }
+}
 export const setExtractPrompt = (key: string, text: string | null) => extractPrompts.update((state) => ({ ...state, [key]: text ?? undefined })).catch(reportFailure)
 
 export function newSet(name?: string) {
@@ -77,10 +91,10 @@ async function referencePng(src: string, maxSide = 1200): Promise<string> {
 
 /** Store a finished image where its job asked for it. Throws when it could not be saved. */
 export async function deliverJobResult(target: JobTarget, result: { imageUrl: string; model: string; provider: ImageProviderId; prompt: string }) {
-  if (target.kind === 'proposal' || target.kind === 'outfit') {
+  if (target.kind === 'proposal' || target.kind === 'outfit' || target.kind === 'scene') {
     const proposal = { id: crypto.randomUUID(), url: await referencePng(result.imageUrl) }
     const add = <T extends SourcePhoto>(list: T[]) => list.map((photo) => (photo.id === target.photoId ? { ...photo, proposals: [...photo.proposals, proposal] } : photo))
-    await (target.kind === 'proposal' ? photos.update(add) : outfitPhotos.update(add))
+    await (target.kind === 'proposal' ? photos.update(add) : target.kind === 'outfit' ? outfitPhotos.update(add) : scenePhotos.update(add))
     return
   }
   if (target.kind === 'depth') {
@@ -92,7 +106,7 @@ export async function deliverJobResult(target: JobTarget, result: { imageUrl: st
   const pose = photoshoot.get().sets.find((set) => set.id === target.setId)?.poses.find((item) => item.id === target.poseId)
   const shot: Shot = {
     id: crypto.randomUUID(), setId: target.setId, poseId: target.poseId, poseName: pose?.姿势名称 ?? '', createdAt: Date.now(),
-    provider: result.provider, model: result.model, prompt: target.prompt ?? result.prompt, family: target.family, look: target.look, fixOf: target.fixOf, isNew: true,
+    provider: result.provider, model: result.model, prompt: target.prompt ?? result.prompt, family: target.family, look: target.look, place: target.place, fixOf: target.fixOf, isNew: true,
   }
   // Image first: a shot in the list must always have its image.
   await idbWrite(shotImageKey(shot.id), await (await fetch(result.imageUrl)).blob())

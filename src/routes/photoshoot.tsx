@@ -7,13 +7,14 @@ import { BurstBar, BurstPanel } from '@/components/photoshoot/BurstPanel'
 import { ModelPanel } from '@/components/photoshoot/ModelPanel'
 import { PromptPanel } from '@/components/photoshoot/PromptPanel'
 import { PoseSetPanel } from '@/components/photoshoot/PoseSetPanel'
+import { ScenePanel } from '@/components/photoshoot/ScenePanel'
 import { ShotGallery } from '@/components/photoshoot/ShotGallery'
 import { useStartJobs } from '@/components/photoshoot/useStartJobs'
 import { ModelSettings } from '@/components/studio/ModelSettings'
 import { Skeleton } from '@/components/ui/skeleton'
 import { t, useEnglishNames } from '@/i18n'
-import { activeSet, burstBlockers, markSeen, shotOptions } from '@/lib/photoshoot'
-import { promptFamily, shotPromptTemplate } from '@/lib/shotPrompt'
+import { activeSet, burstBlockers, groupTemplate, markSeen } from '@/lib/photoshoot'
+import { promptFamily } from '@/lib/shotPrompt'
 import { COMFYUI_WORKFLOW_TEMPLATES, PROVIDER_META } from '@/services/aiShared'
 import { updatePhotoshoot, usePhotoshoot } from '@/store/photoshootStore'
 import { recordPrompt } from '@/store/promptVersionStore'
@@ -80,6 +81,7 @@ function PhotoshootPage() {
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-8">
           <ModelPanel />
           <PoseSetPanel sets={state.sets} set={set} shots={shots} canShoot={canShoot} start={start} onZoom={zoom.open} />
+          {set && <ScenePanel set={set} onZoom={zoom.open} />}
         </div>
         <div ref={panel} className="min-w-0 lg:sticky lg:top-16 lg:col-span-4 lg:row-span-2 lg:self-start">
           <BurstPanel {...burst} startError={error} />
@@ -88,7 +90,7 @@ function PhotoshootPage() {
           <div ref={gallery} className="scroll-mt-16 empty:hidden">
             {set && <ShotGallery set={set} shots={shots} canShoot={canShoot} start={start} follow={follow} />}
           </div>
-          <ModelSettings title={t('模型与参数')} fold={{ ...modelFold, summary: `${t(PROVIDER_META[activeProvider].name)} · ${model}` }} prompt={shotPromptTemplate(recipe, apiConfig, shotOptions(set))} showAdvanced={showAdvanced} onAdvancedChange={setShowAdvanced} onPreview={zoom.open} onUploadingChange={setUploading} />
+          <ModelSettings title={t('模型与参数')} fold={{ ...modelFold, summary: `${t(PROVIDER_META[activeProvider].name)} · ${model}` }} prompt={groupTemplate(recipe, apiConfig, set)} showAdvanced={showAdvanced} onAdvancedChange={setShowAdvanced} onPreview={zoom.open} onUploadingChange={setUploading} />
           <PromptPanel set={set} />
         </div>
       </div>

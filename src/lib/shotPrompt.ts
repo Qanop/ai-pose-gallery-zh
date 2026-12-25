@@ -41,6 +41,7 @@ const FLUX_STYLES: Record<string, string> = {
 
 // Naming a chair or a box, even to forbid it, puts one in the picture.
 const SUPPORT_RULE = 'The body touches the floor directly, with soft contact shadows. The floor is one continuous, flat and empty surface.'
+const PLACE_RULE = 'The body touches the ground directly, with soft contact shadows. The ground is the one of the place, with the same material and structure.'
 const LEGS_RULE = 'Both legs look the same: the same legwear and the same shoe on each foot. Coats and skirts hang over the body and never wrap around one leg.'
 
 /** Two steps need an outfit image of their own; without one the clothes come from the portrait. */
@@ -56,9 +57,11 @@ interface ShotOptions {
   steps?: 1 | 2
   /** FLUX.2 only: adult proportions instead of those of the mannequin. */
   adult?: boolean
+  /** A scene picture comes with the other references. */
+  place?: boolean
 }
 
-function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult = true }: ShotOptions): string {
+function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult = true, place = false }: ShotOptions): string {
   const active = effectiveRecipe(recipe)
   const hair = active.portrait && active.portrait.source !== 'upload' && active.portrait.发型名称 !== '标准基础款' ? ` (${englishTerm(active.portrait.标题)})` : ''
   const outfit = active.costume && config.comfyuiParams.costumeNodeId !== 'none' ? active.costume : null
@@ -73,7 +76,7 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult
     `Turn the mannequin in image 1 into the person from image 2, as one finished ${picture}.`,
     'Trace the pose of image 1 exactly: head, shoulders, elbows, hands, knees and feet stay in the same places, same camera angle and framing.',
     `The pose: ${POSE_SLOT}.`,
-    SUPPORT_RULE,
+    place ? PLACE_RULE : SUPPORT_RULE,
     person,
     adult && canBeAdult(config) && !active.character ? 'The body is that of an adult fashion model, 170 cm tall: small head, long neck, wide shoulders, long legs.' : '',
   ]
@@ -93,7 +96,7 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult
       `New clothes: the outfit of image 2${outfitName}. Every garment, the legwear, the shoes and the accessories are exactly as in image 2, same colors and fabrics; nothing else is added. All gray clothes and the socks are replaced.`,
       'The clothes bend and fold with the body. Image 2 shows only the clothes, not the pose.',
       LEGS_RULE,
-      'Head, face, hair, arms, hands, knees and feet stay in the same places, same camera, light and background. The floor under and around the person stays flat and empty; clothes that reach the floor lie flat on it.',
+      `Head, face, hair, arms, hands, knees and feet stay in the same places, same camera, light and background. ${place ? 'The place of image 1 with its ground and all objects stays the same; clothes that reach the ground lie flat on it.' : 'The floor under and around the person stays flat and empty; clothes that reach the floor lie flat on it.'}`,
       `One finished ${picture}. No text, logo or watermark.`,
     ].filter(Boolean).join('\n')
   }
@@ -146,17 +149,29 @@ export function fillSlots(template: string, values: Record<string, string>): str
   )
 }
 
+/** Services that take a scene picture next to the person, outfit and pose. The others get only its description. */
+export const takesScenePicture = (config: ApiConfig) => promptFamily(config) === 'flux' || ['gemini', 'gpt', 'qwen', 'doubao'].includes(config.activeProvider)
+
+/** Goes into the scene slot, so an edited prompt uses the picture too. `number` is its place among the FLUX.2 images. */
+export function scenePictureText(family: PromptFamily, number: number, words: string): string {
+  if (family === 'default') return `人物身处最后一张参考图所示的地点，建筑、地面、陈设、材质与颜色保持一致，该地点的光线自然照在人物身上；最后一张参考图只提供场景，其中的人物不出现${words && `。场景说明：${words}`}`
+  return `the place of image ${number} surrounds the person, with the same walls, ground, objects, materials and colors${words && ` (${words})`}. The light of that place falls on the person. The camera is at the same height as in image 1, so only a part of the place is visible, slightly out of focus behind the person`
+}
+
 export function fillShotPrompt(template: string, pose: PoseItem, scene: string, family: PromptFamily): string {
   const place = scene.trim() || (family === 'flux' ? 'plain light gray studio background' : '')
   return fillSlots(template, { [POSE_SLOT]: poseText(pose, family), [SCENE_SLOT]: place })
 }
+
+/** The image node of the scene; added only when a group has a scene picture. */
+export const SCENE_NODE = '70'
 
 /**
  * FLUX.2 keeps the first image and changes it to match the others, so the pose comes first.
  * With `dressing`, the outfit is left out of the first pass and put on in a second one. With all three images in
  * one pass, the legs of the outfit picture sometimes show up as an extra leg.
  */
-export function poseFirstConfig(config: ApiConfig, dressing?: string, characterSheet = false): ApiConfig {
+export function poseFirstConfig(config: ApiConfig, dressing?: string, { characterSheet = false, scene = false } = {}): ApiConfig {
   if (promptFamily(config) !== 'flux') return config
   const params = config.comfyuiParams
   const workflow = JSON.parse(params.workflowJson)
@@ -167,6 +182,15 @@ export function poseFirstConfig(config: ApiConfig, dressing?: string, characterS
     if (reference?.class_type !== 'ReferenceLatent') continue
     reference.inputs.conditioning = conditioning
     conditioning = [`${id}3`, 0]
+  }
+  if (scene) {
+    const add = (id: string, class_type: string, title: string, inputs: Record<string, unknown>) => { workflow[id] = { inputs, class_type, _meta: { title } } }
+    const [, encode] = ofClass('VAEEncode')[0]
+    add(SCENE_NODE, 'LoadImage', '场景参考 (Scene)', { image: 'reference.png' })
+    add(`${SCENE_NODE}1`, 'ImageScaleToTotalPixels', '场景参考 · 缩放', { image: [SCENE_NODE, 0], upscale_method: 'lanczos', megapixels: 1.0, resolution_steps: 16 })
+    add(`${SCENE_NODE}2`, 'VAEEncode', '场景参考 · 编码', { pixels: [`${SCENE_NODE}1`, 0], vae: encode.inputs.vae })
+    add(`${SCENE_NODE}3`, 'ReferenceLatent', '场景参考 · 参考', { conditioning, latent: [`${SCENE_NODE}2`, 0] })
+    conditioning = [`${SCENE_NODE}3`, 0]
   }
   for (const [, node] of ofClass('CFGGuider')) node.inputs.positive = conditioning
   for (const [, node] of ofClass('ConditioningZeroOut')) node.inputs.conditioning = conditioning

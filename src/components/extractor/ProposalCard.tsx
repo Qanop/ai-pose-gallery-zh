@@ -9,6 +9,8 @@ import { cn } from '@/lib/utils'
 
 interface Props {
   photo: SourcePhoto
+  /** The proposals have the shape of the picture instead of an upright one. */
+  wide?: boolean
   title: string
   /** Unfinished jobs of this picture. */
   pending: JobState[]
@@ -24,9 +26,10 @@ interface Props {
 }
 
 /** One uploaded picture next to its proposals. */
-export function ProposalCard({ photo, title, pending, canGenerate, children, addedLabel, addLabel, onPropose, onAdd, onRemove, onZoom }: Props) {
+export function ProposalCard({ photo, wide, title, pending, canGenerate, children, addedLabel, addLabel, onPropose, onAdd, onRemove, onZoom }: Props) {
   const [selected, setSelected] = useState<string[]>([])
   const { proposals } = photo
+  const tile = wide ? 'aspect-4/3' : 'aspect-3/4'
   const chosen = proposals.filter((proposal) => selected.includes(proposal.id) && !proposal.added)
   // The source comes first, so the arrows compare it with every proposal.
   const zoom = (url: string) => onZoom(url, [photo.url, ...proposals.map((proposal) => proposal.url)])
@@ -58,7 +61,7 @@ export function ProposalCard({ photo, title, pending, canGenerate, children, add
 
       <div className="min-w-0 space-y-3">
         {proposals.length + pending.length > 0 ? (
-          <div className="grid grid-cols-3 gap-2">
+          <div className={cn('grid gap-2', wide ? 'grid-cols-2 @3xl/section:grid-cols-3' : 'grid-cols-3')}>
             {proposals.map((proposal, i) => {
               const isSelected = proposal.added || selected.includes(proposal.id)
               return (
@@ -69,7 +72,7 @@ export function ProposalCard({ photo, title, pending, canGenerate, children, add
                     aria-label={t('选择候选 {n}', { n: i + 1 })}
                     disabled={proposal.added}
                     onClick={() => setSelected((ids) => (ids.includes(proposal.id) ? ids.filter((id) => id !== proposal.id) : [...ids, proposal.id]))}
-                    className="block aspect-3/4 w-full"
+                    className={cn('block w-full', tile)}
                   >
                     <img src={proposal.url} alt={t('候选 {n}', { n: i + 1 })} className="h-full w-full object-contain" />
                   </button>
@@ -79,7 +82,7 @@ export function ProposalCard({ photo, title, pending, canGenerate, children, add
               )
             })}
             {pending.map((state, i) => (
-              <div key={`pending-${i}`} className="flex aspect-3/4 flex-col items-center justify-center gap-1.5 rounded-xl bg-muted text-xs text-muted-foreground">
+              <div key={`pending-${i}`} className={cn('flex flex-col items-center justify-center gap-1.5 rounded-xl bg-muted text-xs text-muted-foreground', tile)}>
                 {state === 'active' && <LoaderCircleIcon className="size-5 animate-spin motion-reduce:animate-none" />}
                 {state === 'active' ? t('生成中…') : state === 'failed' ? t('失败') : t('排队中')}
               </div>
