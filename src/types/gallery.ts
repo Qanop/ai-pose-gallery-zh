@@ -7,6 +7,8 @@ export interface PoseItem {
   姿势说明?: string
   /** 是否使用灰阶深度图（Depth Map）代替素体白模 */
   useDepth?: boolean
+  /** Shots only: send the pose with adult proportions, see adultPoseImage(). */
+  adultBody?: boolean
   id: string
   体系: string
   姿势编号: string

@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { t } from '@/i18n'
 import { type BurstBlocker, burstJobs, patchSet, type PoseSet, type Shot, SHOTS_PER_POSE } from '@/lib/photoshoot'
+import { canBeAdult } from '@/lib/shotPrompt'
 import { updatePhotoshoot } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { ApiConfig } from '@/types/gallery'
@@ -77,7 +78,7 @@ export function BurstBar({ onShowShots, ...props }: Omit<Props, 'startError'> & 
 }
 
 export function BurstPanel({ set, shots, blockers, start, checking, startError }: Props) {
-  const { batch } = useStudio()
+  const { batch, apiConfig } = useStudio()
   const burst = useBurst({ set, shots, blockers, checking })
   const { build, all, missing } = burst
 
@@ -92,6 +93,21 @@ export function BurstPanel({ set, shots, blockers, start, checking, startError }
                 <SelectTrigger aria-label={t('每个姿势的张数')} className="bg-background"><SelectValue /></SelectTrigger>
                 <SelectContent>{SHOTS_PER_POSE.map((n) => <SelectItem key={n} value={String(n)}>{t('{n} 张', { n })}</SelectItem>)}</SelectContent>
               </Select>
+            </div>
+          )}
+          {set && canBeAdult(apiConfig) && (
+            <div className="grid gap-1.5 text-sm">
+              <div className="flex flex-wrap items-center gap-2">
+                <span>{t('身材比例')}</span>
+                <Select value={set.body ?? 'adult'} onValueChange={(value) => void updatePhotoshoot((state) => patchSet(state, set.id, { body: value === 'drawing' ? 'drawing' : undefined }))}>
+                  <SelectTrigger aria-label={t('身材比例')} className="bg-background"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="adult">{t('成人（约 160-175 cm）')}</SelectItem>
+                    <SelectItem value="drawing">{t('与白模一致')}</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
+              {set.body !== 'drawing' && <p className="text-xs text-muted-foreground">{t('姿势图会先调整为成人比例：头更小，身形更修长。')}</p>}
             </div>
           )}
           <StartButton burst={burst} start={start} checking={checking} className="w-full" />

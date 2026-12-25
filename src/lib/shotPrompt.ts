@@ -48,7 +48,17 @@ export function canSplitSteps(recipe: RecipeState, config: ApiConfig): boolean {
   return promptFamily(config) === 'flux' && Boolean(effectiveRecipe(recipe).costume) && config.comfyuiParams.costumeNodeId !== 'none'
 }
 
-function fluxTemplate(recipe: RecipeState, config: ApiConfig, steps: 1 | 2): string {
+/** Drawn figures and character cards have proportions of their own. */
+export const canBeAdult = (config: ApiConfig) => promptFamily(config) === 'flux' && config.stylePreset !== 'chibi_box'
+
+interface ShotOptions {
+  /** FLUX.2 only: 2 poses the person first and dresses them after that. */
+  steps?: 1 | 2
+  /** FLUX.2 only: adult proportions instead of those of the mannequin. */
+  adult?: boolean
+}
+
+function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult = true }: ShotOptions): string {
   const active = effectiveRecipe(recipe)
   const hair = active.portrait && active.portrait.source !== 'upload' && active.portrait.发型名称 !== '标准基础款' ? ` (${englishTerm(active.portrait.标题)})` : ''
   const outfit = active.costume && config.comfyuiParams.costumeNodeId !== 'none' ? active.costume : null
@@ -65,6 +75,7 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, steps: 1 | 2): str
     `The pose: ${POSE_SLOT}.`,
     SUPPORT_RULE,
     person,
+    adult && canBeAdult(config) && !active.character ? 'The body is that of an adult fashion model, 170 cm tall: small head, long neck, wide shoulders, long legs.' : '',
   ]
   const scene = `Scene: ${SCENE_SLOT}. The whole series has the same place, light and colors.`
   if (steps === 2 && canSplitSteps(recipe, config)) {
@@ -100,9 +111,8 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, steps: 1 | 2): str
   ].filter(Boolean).join('\n')
 }
 
-/** `steps` matters for FLUX.2 only: 2 poses the person first and dresses them after that. */
-export function shotPromptTemplate(recipe: RecipeState, config: ApiConfig, steps: 1 | 2 = 2): string {
-  if (promptFamily(config) === 'flux') return fluxTemplate(recipe, config, steps)
+export function shotPromptTemplate(recipe: RecipeState, config: ApiConfig, options: ShotOptions = {}): string {
+  if (promptFamily(config) === 'flux') return fluxTemplate(recipe, config, options)
   const workflowImages = config.activeProvider === 'comfyui' && recipe.workflowImagesIdentity === workflowIdentity(config.comfyuiParams.workflowJson)
     ? Object.values(recipe.workflowImages || {}) : []
   const pose: PoseItem = { id: 'template', 体系: '', 姿势编号: '', 分类: '', 姿势名称: POSE_SLOT, 角度: '', 缩略图: '', 原图: '', 检索: '' }
@@ -146,7 +156,7 @@ export function fillShotPrompt(template: string, pose: PoseItem, scene: string, 
  * With `dressing`, the outfit is left out of the first pass and put on in a second one. With all three images in
  * one pass, the legs of the outfit picture sometimes show up as an extra leg.
  */
-export function poseFirstConfig(config: ApiConfig, dressing?: string): ApiConfig {
+export function poseFirstConfig(config: ApiConfig, dressing?: string, characterSheet = false): ApiConfig {
   if (promptFamily(config) !== 'flux') return config
   const params = config.comfyuiParams
   const workflow = JSON.parse(params.workflowJson)
@@ -163,6 +173,9 @@ export function poseFirstConfig(config: ApiConfig, dressing?: string): ApiConfig
 
   const [[, guider], [, sampler], [decodeId, decode], [, save]] = [ofClass('CFGGuider')[0], ofClass('SamplerCustomAdvanced')[0], ofClass('VAEDecode')[0], ofClass('SaveImage')[0]]
   if (dressing) {
+    // The first pass takes only the face from the portrait. Smaller, it no longer sets the size of the head, and runs faster.
+    const portrait = workflow[`${params.portraitNodeId}1`]
+    if (portrait?.class_type === 'ImageScaleToTotalPixels' && !characterSheet) portrait.inputs.megapixels = 0.25
     const add = (id: string, class_type: string, title: string, inputs: Record<string, unknown>) => { workflow[id] = { inputs, class_type, _meta: { title } } }
     const outfit = params.costumeNodeId
     add('60', 'CLIPTextEncode', '第二步提示词 · 换装', { text: dressing, clip: workflow[params.promptNodeId].inputs.clip })

@@ -2,7 +2,7 @@
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canSplitSteps, fillShotPrompt, fillSlots, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, shotPromptTemplate } from '@/lib/shotPrompt'
+import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, shotPromptTemplate } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -14,6 +14,8 @@ export interface PoseSet {
   shotsPerPose: number
   /** FLUX.2 only: 2 (default) poses the person first and dresses them after that, 1 does both at once. */
   steps?: 1 | 2
+  /** FLUX.2 only: 'adult' (default) sends the poses with the proportions of an adult, 'drawing' as they are drawn. */
+  body?: 'adult' | 'drawing'
   /** Edited prompt templates. Missing means the automatic one, which follows the model and outfit. */
   prompts?: Partial<Record<PromptFamily, string>>
   poses: PoseItem[]
@@ -34,6 +36,9 @@ export interface Shot {
   look?: ShotLook
   /** Not opened yet; also ends when the next images are started. */
   isNew?: boolean
+  favorite?: boolean
+  /** The shot this one was made to fix. */
+  fixOf?: string
 }
 
 /** The outfit or character card a shot was made with. The name is kept, because the item can be deleted later. */
@@ -73,7 +78,7 @@ export type PosePhoto = SourcePhoto
 
 /** Where a finished image goes. Stored with the active task, so a resumed task still finds its place. */
 export type JobTarget =
-  | { kind: 'shot'; setId: string; poseId: string; family?: PromptFamily; prompt?: string; look?: ShotLook }
+  | { kind: 'shot'; setId: string; poseId: string; family?: PromptFamily; prompt?: string; look?: ShotLook; fixOf?: string }
   | { kind: 'proposal'; photoId: string }
   | { kind: 'outfit'; photoId: string }
   | { kind: 'depth'; setId: string; poseId: string }
@@ -179,11 +184,29 @@ export function burstBlockers(recipe: RecipeState, config: ApiConfig): BurstBloc
   return blockers
 }
 
-/** `prompt` replaces the group's prompt for this shot only. */
 function shotLook(recipe: RecipeState): ShotLook | undefined {
   const { character, costume } = effectiveRecipe(recipe)
   if (character) return { kind: 'character', id: character.id, name: character.姓名 }
   return costume ? { kind: 'costume', id: costume.id, name: costume.服装名称 } : undefined
+}
+
+export function toggleFavorite(state: PhotoshootState, id: string): PhotoshootState {
+  return { ...state, shots: state.shots.map((shot) => (shot.id === id ? { ...shot, favorite: shot.favorite ? undefined : true } : shot)) }
+}
+
+/** What a shot is compared with: the one it fixes, or else the one made before it in the same pose. */
+export function earlierShot(shots: Shot[], shot: Shot): Shot | undefined {
+  return shots.find((item) => item.id === shot.fixOf)
+    ?? shots.filter((item) => item.poseId === shot.poseId && item.createdAt < shot.createdAt).sort((a, b) => b.createdAt - a.createdAt)[0]
+}
+
+/** Names that sort like the gallery and work on every system. */
+export function shotFileNames(names: string[], extensions: string[]): string[] {
+  const digits = String(names.length).length
+  return names.map((name, i) => {
+    const clean = name.replace(/[\\/:*?"<>|\p{Cc}]+/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 80)
+    return `${String(i + 1).padStart(digits, '0')}${clean && ` ${clean}`}.${extensions[i]}`
+  })
 }
 
 /** `ids` limits it to some shots of the group. Returns the same state when nothing changes, so nothing is saved. */
@@ -192,7 +215,8 @@ export function markSeen(state: PhotoshootState, setId: string, ids?: string[]):
   return state.shots.some(applies) ? { ...state, shots: state.shots.map((shot) => (applies(shot) ? { ...shot, isNew: undefined } : shot)) } : state
 }
 
-export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem, prompt?: string): GenerationJob {
+/** `prompt` replaces the group's prompt for this shot only; `fixOf` is the shot it should improve. */
+export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem, prompt?: string, fixOf?: string): GenerationJob {
   const family = promptFamily(config)
   // An own prompt may contain slots too, for example when it was copied from the group.
   const full = prompt === undefined ? groupShotPrompt(recipe, config, set, pose) : fillShotPrompt(prompt, pose, set.scene, family)
@@ -200,17 +224,19 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
   const [first, dressing] = family === 'flux' && canSplitSteps(recipe, config) ? promptSteps(full) : [full, undefined]
   return {
     label: pose.姿势名称,
-    recipe: { ...recipe, pose },
+    recipe: { ...recipe, pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' } },
     prompt: first,
-    config: poseFirstConfig(config, dressing),
+    config: poseFirstConfig(config, dressing, Boolean(effectiveRecipe(recipe).character)),
     // The shot keeps both steps, so Fix can edit them.
-    target: { kind: 'shot', setId: set.id, poseId: pose.id, family, ...(look && { look }), ...(dressing ? { prompt: full } : {}) },
+    target: { kind: 'shot', setId: set.id, poseId: pose.id, family, ...(look && { look }), ...(fixOf && { fixOf }), ...(dressing ? { prompt: full } : {}) },
   }
 }
 
+export const shotOptions = (set?: PoseSet | null) => ({ steps: set?.steps, adult: set?.body !== 'drawing' })
+
 export function groupShotPrompt(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
   const family = promptFamily(config)
-  return fillShotPrompt(set.prompts?.[family] ?? shotPromptTemplate(recipe, config, set.steps), pose, set.scene, family)
+  return fillShotPrompt(set.prompts?.[family] ?? shotPromptTemplate(recipe, config, shotOptions(set)), pose, set.scene, family)
 }
 
 /** One job per shot, pose after pose. `onlyMissing` leaves out shots that already exist, to continue a stopped burst. */

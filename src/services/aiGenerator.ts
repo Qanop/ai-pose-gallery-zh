@@ -4,6 +4,7 @@ import type { ApiConfig, ImageProviderId, RecipeState } from '@/types/gallery'
 import { resolveGptSize } from '@/lib/gptImageSizes'
 import { getGptInputFidelity } from '@/lib/gptImageCapabilities'
 import { applyWorkflowOverrides, getWorkflowImages, validateReferenceCombinations, workflowIdentity, type ComfyObjectInfo } from '@/lib/comfyWorkflowParameters'
+import { adultPoseImage } from '@/lib/poseImage'
 import { poseImagePath } from '@/lib/recipeImages'
 import {
   ComfySubmissionRejectedError,
@@ -780,7 +781,7 @@ async function generateWithComfyUi(params: {
     },
     {
       nodeId: cp.poseNodeId,
-      src: active.pose ? poseImagePath(active.pose) : null,
+      src: active.pose ? (active.pose.adultBody ? await adultPoseImage(active.pose) : poseImagePath(active.pose)) : null,
       prefix: 'studio_pose',
       label: '姿势',
     },

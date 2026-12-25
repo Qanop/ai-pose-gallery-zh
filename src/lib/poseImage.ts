@@ -1,0 +1,60 @@
+// The pose image of a shot, redrawn with the proportions of an adult of about 160-175 cm.
+import { LIBRARY_HEADS } from '@/lib/poseHeads'
+import { findHead, type HeadOval, headScale, neckPoint, type Pixels, shrinkHead, SLIM } from '@/lib/poseProportions'
+import { poseImagePath } from '@/lib/recipeImages'
+import { loadImage } from '@/services/aiShared'
+import type { PoseItem } from '@/types/gallery'
+
+const MAX_SIDE = 1024
+/** The head is looked for in a small copy; LIBRARY_HEADS uses the same size. */
+const SEARCH_HEIGHT = 600
+
+function draw(image: CanvasImageSource, width: number, height: number): CanvasRenderingContext2D {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const context = canvas.getContext('2d', { willReadFrequently: true })!
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, width, height)
+  context.drawImage(image, 0, 0, width, height)
+  return context
+}
+
+const pixelsOf = (context: CanvasRenderingContext2D): Pixels => context.getImageData(0, 0, context.canvas.width, context.canvas.height)
+
+function libraryHead(id: string): HeadOval | null {
+  const known = LIBRARY_HEADS[id]
+  if (!known) return null
+  const [x, y, long, short, degrees] = known
+  const angle = (degrees * Math.PI) / 180
+  return { x, y, long, short, dx: Math.cos(angle), dy: Math.sin(angle) }
+}
+
+export async function adultPoseImage(pose: PoseItem): Promise<string> {
+  const source = poseImagePath(pose)
+  // Two people in one drawing: shrinking only one head would look worse than leaving both.
+  if (pose.id.startsWith('pair')) return source
+  const [image, drawing] = await Promise.all([loadImage(source), loadImage(poseImagePath(pose, false))])
+  const small = pixelsOf(draw(drawing, Math.round((drawing.width / drawing.height) * SEARCH_HEIGHT), SEARCH_HEIGHT))
+  const head = libraryHead(pose.id) ?? findHead(small)
+  if (!head) return source
+
+  const fit = Math.min(1, MAX_SIDE / Math.max(image.width, image.height))
+  const width = Math.round(image.width * fit), height = Math.round(image.height * fit)
+  const context = draw(image, width, height)
+  const zoom = height / SEARCH_HEIGHT
+  const neck = neckPoint(small, head)
+  const result = shrinkHead(
+    pixelsOf(context),
+    { ...head, x: head.x * zoom, y: head.y * zoom, long: head.long * zoom, short: head.short * zoom },
+    { ...neck, x: neck.x * zoom, y: neck.y * zoom },
+    headScale(pose),
+  )
+  context.putImageData(new ImageData(new Uint8ClampedArray(result.data), width, height), 0, 0)
+  // Upright bodies also get a little slimmer, which reads as taller. Lying ones would only get shorter.
+  if (Math.abs(neck.uy) < Math.abs(neck.ux) || pose.useDepth) return context.canvas.toDataURL('image/png')
+  const slim = draw(context.canvas, width, height)
+  slim.fillRect(0, 0, width, height)
+  slim.drawImage(context.canvas, (width - width / SLIM) / 2, 0, width / SLIM, height)
+  return slim.canvas.toDataURL('image/png')
+}

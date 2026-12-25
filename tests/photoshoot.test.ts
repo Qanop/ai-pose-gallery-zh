@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -13,6 +13,8 @@ import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose
 import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
+import { findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
+import { zipFiles } from '../src/lib/zip'
 import { poseText, shotPromptTemplate } from '../src/lib/shotPrompt'
 import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
 import { installedComfyPreset } from '../src/services/aiGenerator'
@@ -319,4 +321,75 @@ test('pose words name the pose and file names without meaning are dropped', () =
   assert.equal(poseTitle('', 'Photo pose'), 'Photo pose')
   assert.deepEqual(['8a4cf015-image.png', 'IMG_2041.jpg', 'Screenshot 2026-12-25 at 10.22.33.png', 'seated-window.jpg'].map(photoName), ['', '', '', 'seated window'])
   for (const pose of [...BODY_POSES, ...ARM_POSES]) assert.ok(en[pose] && th[pose], pose)
+})
+
+/** A standing figure in outlines: an oval head on a neck and a body. */
+function figure(withHead = true) {
+  const width = 300, height = 400
+  const data = new Uint8ClampedArray(width * height * 4).fill(255)
+  const ink = (x: number, y: number) => {
+    for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) data.fill(0, ((Math.round(y) + dy) * width + Math.round(x) + dx) * 4, ((Math.round(y) + dy) * width + Math.round(x) + dx) * 4 + 3)
+  }
+  for (let a = 0; withHead && a < 720; a++) ink(150 + Math.cos((a * Math.PI) / 360) * 26, 70 + Math.sin((a * Math.PI) / 360) * 34)
+  for (let y = 103; y < 120; y++) { ink(142, y); ink(158, y) }
+  for (let x = 110; x <= 190; x++) { if (x < 142 || x > 158) ink(x, 120); ink(x, 370) }
+  for (let y = 120; y <= 370; y++) { ink(110, y); ink(190, y) }
+  return { data, width, height }
+}
+
+test('the head of a drawing is found and shrinks towards the neck, the body stays', () => {
+  const pixels = figure()
+  const head = findHead(pixels)
+  assert.ok(head)
+  assert.ok(Math.hypot(head.x - 150, head.y - 70) < 4, `centre ${head.x}, ${head.y}`)
+  assert.ok(Math.abs(head.long - 34) < 4 && Math.abs(head.short - 26) < 4)
+  const result = shrinkHead(pixels, head, neckPoint(pixels, head), 0.8)
+  const top = ({ data }: typeof pixels) => { for (let y = 0; y < 400; y++) if (data[(y * 300 + 150) * 4] < 120) return y; return -1 }
+  assert.ok(Math.abs(top(result) - top(pixels) - 68 * 0.2) < 3, `head top moved from ${top(pixels)} to ${top(result)}`)
+  assert.deepEqual(result.data.slice(130 * 300 * 4), pixels.data.slice(130 * 300 * 4))
+})
+
+test('a drawing without a head and a flat picture stay as they are', () => {
+  assert.equal(findHead(figure(false)), null)
+  assert.equal(findHead({ data: new Uint8ClampedArray(300 * 400 * 4).fill(30), width: 300, height: 400 }), null)
+})
+
+test('sitting poses get the smallest heads, poses seen from below keep most of it', () => {
+  const scale = (分类: string, 角度: string) => headScale({ 分类, 角度 })
+  assert.ok(scale('坐姿', '正面') < scale('站姿', '正面'))
+  assert.ok(scale('站姿', '正面') < scale('坐姿', '仰视'))
+})
+
+test('shots ask for adult proportions unless the group follows the drawing', () => {
+  const flux: ApiConfig = { ...DEFAULT_API_CONFIG, activeProvider: 'comfyui', comfyuiParams: { ...DEFAULT_API_CONFIG.comfyuiParams, ...comfyPresetParams('flux2klein_3img') } }
+  const set = group().sets[0]
+  const adult = shotJob(recipe, flux, set, set.poses[0]), drawn = shotJob(recipe, flux, { ...set, body: 'drawing' }, set.poses[0])
+  assert.equal(adult.recipe.pose?.adultBody, true)
+  assert.match(adult.prompt, /170 cm tall/)
+  assert.equal(drawn.recipe.pose?.adultBody, false)
+  assert.doesNotMatch(drawn.prompt, /170 cm tall/)
+  assert.equal(shotJob(recipe, { ...flux, stylePreset: 'chibi_box' }, set, set.poses[0]).recipe.pose?.adultBody, false)
+  assert.equal(shotJob(recipe, withKey('gemini'), set, set.poses[0]).recipe.pose?.adultBody, false)
+})
+
+test('a fixed shot is compared with its original, any other one with the shot before it', () => {
+  const at = (id: string, createdAt: number, extra: Partial<Shot> = {}): Shot => ({ ...shot('a'), id, createdAt, ...extra })
+  const shots = [at('4', 4, { fixOf: '1' }), at('3', 3), at('2', 2), at('1', 1), { ...shot('b'), createdAt: 0 }]
+  assert.deepEqual(shots.map((item) => earlierShot(shots, item)?.id), ['1', '2', '1', undefined, undefined])
+  assert.equal(earlierShot(shots.filter((item) => item.id !== '1'), shots[0])?.id, '3')
+  const starred = toggleFavorite({ ...group(), shots }, '2')
+  assert.deepEqual(starred.shots.filter((item) => item.favorite).map((item) => item.id), ['2'])
+  assert.equal(toggleFavorite(starred, '2').shots.some((item) => item.favorite), false)
+})
+
+test('downloads keep the gallery order in names every system accepts', async () => {
+  assert.deepEqual(shotFileNames(['A/B: "c"', ''], ['png', 'jpg']), ['1 A B c.png', '2.jpg'])
+  assert.equal(shotFileNames(Array(10).fill('x'), Array(10).fill('png'))[0], '01 x.png')
+  const zip = new Uint8Array(await (await zipFiles([{ name: '1 姿势.txt', blob: new Blob(['123456789']), date: new Date(2026, 0, 2, 3, 4, 6) }])).arrayBuffer())
+  const view = new DataView(zip.buffer)
+  assert.equal(view.getUint32(0, true), 0x04034b50)
+  assert.equal(view.getUint32(14, true), 0xcbf43926)
+  const end = zip.length - 22
+  assert.equal(view.getUint32(end, true), 0x06054b50)
+  assert.equal(view.getUint32(view.getUint32(end + 16, true), true), 0x02014b50)
 })

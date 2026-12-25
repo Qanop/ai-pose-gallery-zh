@@ -42,6 +42,14 @@ test('Chinese stays the default: t() returns the source text with placeholders f
   assert.equal(t('加载更多（剩余 {n} 套）', { n: 3 }), '加载更多（剩余 3 套）')
 })
 
+test('English picks the word that fits the number', () => {
+  const plural = Object.values(en).filter((value) => /\{\w+\|/.test(value))
+  assert.ok(plural.length > 5)
+  for (const value of plural) assert.match(value, /\{(\w+)\|[^|}]+\|[^|}]+\}/)
+  assert.equal(t('{n|image|images}', { n: 1 }), 'image')
+  assert.equal(t('{n|image|images}', { n: 2 }), 'images')
+})
+
 test('every UI string has an English and a Thai translation with the same placeholders', () => {
   const keys = uiKeys()
   assert.ok(keys.size > 300, `found only ${keys.size} t() keys`)

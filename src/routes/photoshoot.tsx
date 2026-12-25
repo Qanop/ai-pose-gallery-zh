@@ -12,7 +12,7 @@ import { useStartJobs } from '@/components/photoshoot/useStartJobs'
 import { ModelSettings } from '@/components/studio/ModelSettings'
 import { Skeleton } from '@/components/ui/skeleton'
 import { t, useEnglishNames } from '@/i18n'
-import { activeSet, burstBlockers, markSeen } from '@/lib/photoshoot'
+import { activeSet, burstBlockers, markSeen, shotOptions } from '@/lib/photoshoot'
 import { promptFamily, shotPromptTemplate } from '@/lib/shotPrompt'
 import { COMFYUI_WORKFLOW_TEMPLATES, PROVIDER_META } from '@/services/aiShared'
 import { updatePhotoshoot, usePhotoshoot } from '@/store/photoshootStore'
@@ -88,7 +88,7 @@ function PhotoshootPage() {
           <div ref={gallery} className="scroll-mt-16 empty:hidden">
             {set && <ShotGallery set={set} shots={shots} canShoot={canShoot} start={start} follow={follow} />}
           </div>
-          <ModelSettings title={t('模型与参数')} fold={{ ...modelFold, summary: `${t(PROVIDER_META[activeProvider].name)} · ${model}` }} prompt={shotPromptTemplate(recipe, apiConfig, set?.steps)} showAdvanced={showAdvanced} onAdvancedChange={setShowAdvanced} onPreview={zoom.open} onUploadingChange={setUploading} />
+          <ModelSettings title={t('模型与参数')} fold={{ ...modelFold, summary: `${t(PROVIDER_META[activeProvider].name)} · ${model}` }} prompt={shotPromptTemplate(recipe, apiConfig, shotOptions(set))} showAdvanced={showAdvanced} onAdvancedChange={setShowAdvanced} onPreview={zoom.open} onUploadingChange={setUploading} />
           <PromptPanel set={set} />
         </div>
       </div>

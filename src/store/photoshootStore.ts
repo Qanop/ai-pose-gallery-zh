@@ -3,8 +3,9 @@ import { idbDelete, idbRead, idbWrite } from '@/lib/idbStorage'
 import { toast } from '@/lib/notifications'
 import {
   activeSet, addPoses, createSet, EMPTY_PHOTOSHOOT, type JobTarget, patchPose, type PhotoshootState, type PosePhoto,
-  removePose, removeSet, type Shot, shotImageKey, type SourcePhoto,
+  removePose, removeSet, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
 } from '@/lib/photoshoot'
+import { zipFiles } from '@/lib/zip'
 import type { OutfitPhoto } from '@/lib/outfitExtract'
 import { loadImage } from '@/services/aiShared'
 import type { CostumeItem, ImageProviderId, PoseItem } from '@/types/gallery'
@@ -91,11 +92,26 @@ export async function deliverJobResult(target: JobTarget, result: { imageUrl: st
   const pose = photoshoot.get().sets.find((set) => set.id === target.setId)?.poses.find((item) => item.id === target.poseId)
   const shot: Shot = {
     id: crypto.randomUUID(), setId: target.setId, poseId: target.poseId, poseName: pose?.姿势名称 ?? '', createdAt: Date.now(),
-    provider: result.provider, model: result.model, prompt: target.prompt ?? result.prompt, family: target.family, look: target.look, isNew: true,
+    provider: result.provider, model: result.model, prompt: target.prompt ?? result.prompt, family: target.family, look: target.look, fixOf: target.fixOf, isNew: true,
   }
   // Image first: a shot in the list must always have its image.
   await idbWrite(shotImageKey(shot.id), await (await fetch(result.imageUrl)).blob())
   await photoshoot.update((state) => ({ ...state, shots: [shot, ...state.shots] }))
+}
+
+const extensionOf = (blob: Blob) => blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png'
+
+/** Saves shots as one ZIP file, in the given order. */
+export async function downloadShots(shots: { shot: Shot; name: string }[], title: string) {
+  const found = (await Promise.all(shots.map(async (item) => ({ ...item, blob: await idbRead<Blob>(shotImageKey(item.shot.id)) })))).flatMap((item) => (item.blob ? [{ ...item, blob: item.blob }] : []))
+  if (!found.length) throw new Error('No images')
+  const names = shotFileNames(found.map((item) => item.name), found.map((item) => extensionOf(item.blob)))
+  const zip = await zipFiles(found.map(({ blob, shot }, i) => ({ name: names[i], blob, date: new Date(shot.createdAt) })))
+  const link = document.createElement('a')
+  link.href = URL.createObjectURL(zip)
+  link.download = shotFileNames([title], ['zip'])[0].replace(/^1 /, '')
+  link.click()
+  setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
 }
 
 /** Object URL of a stored shot; loaded on demand so a long session does not keep every image in memory twice. */
@@ -107,7 +123,7 @@ export function useShotImage(id: string): { url: string; extension: string } {
     idbRead<Blob>(shotImageKey(id)).then((blob) => {
       if (!active || !blob) return
       current = URL.createObjectURL(blob)
-      setImage({ url: current, extension: blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png' })
+      setImage({ url: current, extension: extensionOf(blob) })
     }).catch(() => {})
     return () => {
       active = false

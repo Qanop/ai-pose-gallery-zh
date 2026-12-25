@@ -172,7 +172,8 @@ export function useLang(): Lang {
  */
 export function t(zh: string, vars?: Record<string, string | number>): string {
   let s = state.ui[zh] ?? zh
-  if (vars) s = s.replace(/\{(\w+)\}/g, (m, k: string) => (k in vars ? String(vars[k]) : m))
+  // {n|image|images} picks the word that fits the number.
+  if (vars) s = s.replace(/\{(\w+)(?:\|([^|}]*)\|([^|}]*))?\}/g, (m, k: string, one?: string, many?: string) => (!(k in vars) ? m : one === undefined ? String(vars[k]) : Number(vars[k]) === 1 ? one : many!))
   return s
 }
 

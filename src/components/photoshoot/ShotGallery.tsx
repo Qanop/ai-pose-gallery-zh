@@ -1,14 +1,15 @@
-import { DownloadIcon, LoaderCircleIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react'
+import { ColumnsIcon, DownloadIcon, LoaderCircleIcon, StarIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Section } from '@/components/common/FormSection'
 import { ImageViewer } from '@/components/common/ImageViewer'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { characterName, costumeName, getLang, poseName, t } from '@/i18n'
-import { markSeen, type PoseSet, type Shot } from '@/lib/photoshoot'
+import { toast } from '@/lib/notifications'
+import { earlierShot, markSeen, type PoseSet, type Shot, toggleFavorite } from '@/lib/photoshoot'
 import { poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
-import { deleteShot, updatePhotoshoot, useShotImage } from '@/store/photoshootStore'
+import { deleteShot, downloadShots, updatePhotoshoot, useShotImage } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { PoseItem } from '@/types/gallery'
 import { FixShotDialog } from './FixShotDialog'
@@ -46,6 +47,8 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
   const [fixing, setFixing] = useState<Shot | null>(null)
   const [viewingId, setViewingId] = useState('')
   const [fixed, setFixed] = useState({ poseId: '', count: 0 })
+  const [filter, setFilter] = useState(false)
+  const [packing, setPacking] = useState(false)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => { if (follow) showTile(root.current) }, [follow])
   useEffect(() => { if (fixed.count) showTile(root.current, fixed.poseId) }, [fixed])
@@ -54,7 +57,9 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
   if (!shots.length && !queued.some(({ states }) => states.length)) return null
 
   // Same order as the pose group, new images last; shots of removed poses go to the end.
-  const byTime = [...shots].sort((a, b) => a.createdAt - b.createdAt)
+  const favorites = shots.filter((shot) => shot.favorite).length
+  const onlyFavorites = filter && favorites > 0
+  const byTime = shots.filter((shot) => !onlyFavorites || shot.favorite).sort((a, b) => a.createdAt - b.createdAt)
   const groups = queued.map(({ pose, states }) => ({ pose, states, shots: byTime.filter((shot) => shot.poseId === pose.id) }))
   const orphans = byTime.filter((shot) => !set.poses.some((pose) => pose.id === shot.poseId))
   const sorted = [...groups.flatMap((group) => group.shots), ...orphans]
@@ -66,11 +71,37 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
     setViewingId(id)
     void updatePhotoshoot((state) => markSeen(state, set.id, [id]))
   }
+  const download = async () => {
+    setPacking(true)
+    try {
+      await downloadShots(sorted.map((shot) => ({ shot, name: nameOf(shot) })), set.name)
+    } catch {
+      toast.error(t('打包下载失败，请重试'))
+    } finally {
+      setPacking(false)
+    }
+  }
   const step = (by: number) => view(sorted[(viewing + by + sorted.length) % sorted.length].id)
 
   return (
     <div ref={root} className="min-w-0">
-      <Section title={t('写真成片（{n}）', { n: shots.length })} className="grid-cols-2 @lg/section:grid-cols-3 @3xl/section:grid-cols-4">
+      <Section title={t('写真成片（{n}）', { n: shots.length })} className="grid-cols-2 @lg/section:grid-cols-3 @3xl/section:grid-cols-4" actions={shots.length > 0 && (
+        <>
+          {favorites > 0 && (
+            <div role="group" aria-label={t('筛选成片')} className="inline-flex rounded-lg bg-background p-0.5">
+              {[false, true].map((on) => (
+                <button key={String(on)} type="button" aria-pressed={onlyFavorites === on} onClick={() => setFilter(on)} className={cn('min-h-9 rounded-md px-3 text-xs font-medium transition', onlyFavorites === on ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')}>
+                  {on ? t('收藏（{n}）', { n: favorites }) : t('全部（{n}）', { n: shots.length })}
+                </button>
+              ))}
+            </div>
+          )}
+          <Button variant="outline" disabled={packing} onClick={() => void download()}>
+            {packing ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadIcon />}
+            {packing ? t('正在打包…') : onlyFavorites ? t('下载收藏（{n}）', { n: favorites }) : t('全部下载（{n}）', { n: shots.length })}
+          </Button>
+        </>
+      )}>
         {groups.map(({ pose, states, shots: taken }) => (
           <Fragment key={pose.id}>
             {taken.map(card)}
@@ -81,6 +112,7 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
         {viewing >= 0 && !fixing && (
           <ShotViewer
             shot={sorted[viewing]}
+            earlier={earlierShot(shots, sorted[viewing])}
             title={`${nameOf(sorted[viewing])} (${viewing + 1}/${sorted.length})`}
             onStep={sorted.length > 1 ? step : undefined}
             onFix={fixOf(sorted[viewing])}
@@ -140,21 +172,26 @@ function ShotCard({ shot, name, onZoom, onFix }: { shot: Shot; name: string; onZ
           <img src={url} alt={name} className="h-full w-full object-contain" />
         </button>
       ) : <Skeleton className="aspect-3/4 rounded-xl" />}
+      <button type="button" aria-label={t('收藏：{name}', { name })} aria-pressed={Boolean(shot.favorite)} onClick={() => void updatePhotoshoot((state) => toggleFavorite(state, shot.id))} className="absolute top-3 right-3 flex size-9 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
+        <StarIcon className={cn('size-4', shot.favorite && 'fill-amber-400 text-amber-400')} />
+      </button>
       <div className="mt-2 truncate text-xs font-medium" title={name}>{name}</div>
       {look && <div className="mt-0.5 truncate text-xs text-muted-foreground" title={look}>{look}</div>}
       <time dateTime={new Date(shot.createdAt).toISOString()} className="mt-0.5 block text-xs text-muted-foreground tabular-nums">{shotTime(shot)}</time>
       <div className="mt-1.5 flex gap-1">
-        <Button size="sm" variant="outline" className="flex-1" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>
-        <Button size="icon-sm" variant="outline" asChild><a href={url || undefined} download={`photoshoot-${shot.id}.${extension}`} aria-label={t('下载')}><DownloadIcon /></a></Button>
-        <Button size="icon-sm" variant="ghost" aria-label={t('删除成片：{name}', { name })} onClick={() => { if (window.confirm(t('删除这张成片？此操作无法撤销。'))) void deleteShot(shot.id) }}><Trash2Icon /></Button>
+        <Button variant="outline" className="flex-1" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>
+        <Button size="icon" variant="outline" asChild><a href={url || undefined} download={`photoshoot-${shot.id}.${extension}`} aria-label={t('下载')}><DownloadIcon /></a></Button>
+        <Button size="icon" variant="ghost" aria-label={t('删除成片：{name}', { name })} onClick={() => { if (window.confirm(t('删除这张成片？此操作无法撤销。'))) void deleteShot(shot.id) }}><Trash2Icon /></Button>
       </div>
     </div>
   )
 }
 
 /** Large view of one shot. Fix replaces it for a moment; closing Fix comes back here. */
-function ShotViewer({ shot, title, onStep, onFix, onClose }: { shot: Shot; title: string; onStep?: (by: number) => void; onFix?: () => void; onClose: () => void }) {
+function ShotViewer({ shot, earlier, title, onStep, onFix, onClose }: { shot: Shot; earlier?: Shot; title: string; onStep?: (by: number) => void; onFix?: () => void; onClose: () => void }) {
   const { url } = useShotImage(shot.id)
+  const [comparing, setComparing] = useState(false)
+  const both = comparing && earlier !== undefined
   return (
     <ImageViewer
       open
@@ -164,7 +201,32 @@ function ShotViewer({ shot, title, onStep, onFix, onClose }: { shot: Shot; title
       onOpenChange={(open) => !open && onClose()}
       onPrevious={onStep && (() => onStep(-1))}
       onNext={onStep && (() => onStep(1))}
-      actions={<Button variant="outline" className="min-h-11" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>}
-    />
+      contentWidth={both ? 1840 : undefined}
+      contentHeight={both ? 1300 : undefined}
+      actions={(
+        <>
+          <Button variant="outline" className="min-h-11" aria-pressed={Boolean(shot.favorite)} onClick={() => void updatePhotoshoot((state) => toggleFavorite(state, shot.id))}><StarIcon className={cn(shot.favorite && 'fill-amber-400 text-amber-500')} />{t('收藏')}</Button>
+          {earlier && <Button variant="outline" className="min-h-11" aria-pressed={both} onClick={() => setComparing(!comparing)}><ColumnsIcon />{both ? t('结束对比') : earlier.id === shot.fixOf ? t('与原图对比') : t('与上一张对比')}</Button>}
+          <Button variant="outline" className="min-h-11" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>
+        </>
+      )}
+    >
+      {both ? (
+        <div className="grid h-full grid-cols-2 gap-10 pt-6">
+          <ComparedShot shot={earlier} label={t('之前')} />
+          <ComparedShot shot={shot} label={t('之后')} />
+        </div>
+      ) : undefined}
+    </ImageViewer>
+  )
+}
+
+function ComparedShot({ shot, label }: { shot: Shot; label: string }) {
+  const { url } = useShotImage(shot.id)
+  return (
+    <figure className="flex min-h-0 flex-col gap-4">
+      <figcaption className="shrink-0 text-center text-5xl font-semibold">{label} · {shotTime(shot)}</figcaption>
+      {url && <img src={url} alt={label} draggable={false} className="min-h-0 w-full flex-1 object-contain" />}
+    </figure>
   )
 }

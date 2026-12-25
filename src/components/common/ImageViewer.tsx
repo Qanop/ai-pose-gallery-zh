@@ -35,13 +35,16 @@ export function ImageViewer({ open, onOpenChange, title, subtitle, actions, onPr
         onEscapeKeyDown={(event) => { event.preventDefault(); event.stopPropagation(); onOpenChange(false) }}
         className="fixed top-1/2 left-1/2 z-[101] flex h-[92dvh] w-[96vw] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl bg-background p-3 text-foreground shadow-xl outline-none sm:p-4">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <div className="mr-auto min-w-0">
+          <div className="min-w-0 flex-1">
             <DialogPrimitive.Title className="text-lg font-semibold">{title}</DialogPrimitive.Title>
             {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
           </div>
-          {actions}
-          {viewportProps.imageUrl && !viewportProps.children && <Button asChild variant="outline" className="min-h-11"><a href={viewportProps.imageUrl} download="image.png"><DownloadIcon className="size-4" />{t('下载原图')}</a></Button>}
-          <DialogPrimitive.Close asChild><Button variant="ghost" className="min-h-11 min-w-11" aria-label={t('关闭图片预览')}><XIcon className="size-4" /></Button></DialogPrimitive.Close>
+          {/* On small screens the buttons get a row of their own, below the title and the close button. */}
+          <div className="order-last flex w-full flex-wrap gap-2 empty:hidden sm:order-none sm:w-auto">
+            {actions}
+            {viewportProps.imageUrl && !viewportProps.children && <Button asChild variant="outline" className="min-h-11"><a href={viewportProps.imageUrl} download="image.png"><DownloadIcon className="size-4" />{t('下载原图')}</a></Button>}
+          </div>
+          <DialogPrimitive.Close asChild><Button variant="ghost" className="min-h-11 min-w-11 self-start" aria-label={t('关闭图片预览')}><XIcon className="size-4" /></Button></DialogPrimitive.Close>
         </div>
         <div className="relative flex min-h-0 flex-1">
           <ZoomViewport {...viewportProps} className="min-h-0 flex-1" />

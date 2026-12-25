@@ -5,6 +5,7 @@ import { Field, Section } from '@/components/common/FormSection'
 import type { OpenZoom } from '@/components/common/useImageZoom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Textarea } from '@/components/ui/textarea'
 import { poseName, t, term } from '@/i18n'
 import { burstJobs, depthJob, describePose, movePose, patchPose, patchSet, photoAspect, type PoseSet, removePose, setAllDepth, type Shot } from '@/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
@@ -115,60 +116,60 @@ export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Prop
                   <button type="button" aria-label={t('放大：{name}', { name: poseName(pose) })} onClick={() => onZoom(referenceImageUrl(poseImagePath(pose)), poses.map((item) => referenceImageUrl(poseImagePath(item))))} className="block h-full w-full cursor-zoom-in">
                     <img src={referenceImageUrl(poseThumbPath(pose))} alt={poseName(pose)} loading="lazy" className="h-full w-full object-contain" />
                   </button>
-                  <span className="absolute top-1.5 left-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white">{i + 1}</span>
+                  <span className="absolute top-1.5 left-1.5 rounded-md bg-black/70 px-2 py-0.5 text-xs font-bold text-white">{i + 1}</span>
                   <button
                     type="button"
                     aria-label={t('从选组移除：{name}', { name: poseName(pose) })}
                     disabled={busy}
                     onClick={() => void updatePhotoshoot((state) => removePose(state, set.id, pose.id))}
-                    className="absolute top-1.5 right-1.5 rounded-full bg-black/65 p-1 text-white hover:bg-destructive disabled:opacity-40"
+                    className="absolute top-1 right-1 flex size-9 items-center justify-center rounded-full bg-black/65 text-white hover:bg-destructive disabled:opacity-40"
                   >
-                    <XIcon className="size-3" />
+                    <XIcon className="size-4" />
                   </button>
                   {status && (
-                    <span className={cn('absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-semibold', shotStates.includes('failed') ? 'bg-destructive text-white' : shotStates.length ? 'bg-primary text-primary-foreground' : 'bg-emerald-600 text-white')}>
+                    <span className={cn('absolute bottom-1.5 left-1.5 flex items-center gap-1 rounded-md px-2 py-0.5 text-xs font-semibold', shotStates.includes('failed') ? 'bg-destructive text-white' : shotStates.length ? 'bg-primary text-primary-foreground' : 'bg-emerald-600 text-white')}>
                       {shotStates.includes('active') && <LoaderCircleIcon className="size-3 animate-spin motion-reduce:animate-none" />}
                       {status}
                     </span>
                   )}
                 </div>
-                <div className="truncate text-xs font-medium" title={poseName(pose)}>{poseName(pose)}{pose.角度 ? ` · ${term(pose.角度)}` : ''}</div>
-                <Input
+                <div className="text-sm leading-snug font-medium [overflow-wrap:anywhere]">{poseName(pose)}{pose.角度 ? ` · ${term(pose.角度)}` : ''}</div>
+                <Textarea
                   value={pose.姿势说明 ?? ''}
                   maxLength={200}
-                  className="h-7 px-2 text-xs"
+                  rows={2}
+                  className="min-h-14 resize-none px-2 py-1.5 text-sm md:text-xs"
                   aria-label={t('姿势描述：{name}', { name: poseName(pose) })}
                   placeholder={poseText(pose, family) || t('描述姿势，如：盘腿坐在地上')}
-                  title={poseText(pose, family)}
                   onChange={(e) => {
-                    const value = e.target.value
+                    const value = e.target.value.replace(/\n+/g, ' ')
                     // Library poses keep their name; the words only replace what the prompt says about them.
                     void updatePhotoshoot((state) => patchPose(state, set.id, pose.id, pose.source === 'custom' ? describePose(value, t('照片姿势')) : { 姿势说明: value }))
                   }}
                 />
                 {hasDepth ? (
-                  <div className="inline-flex rounded-md bg-muted p-0.5 text-[11px]">
+                  <div className="inline-flex rounded-md bg-muted p-0.5 text-xs">
                     {[false, true].map((useDepth) => (
                       <button
                         key={String(useDepth)}
                         type="button"
                         aria-pressed={Boolean(pose.useDepth) === useDepth}
                         onClick={() => void updatePhotoshoot((state) => patchPose(state, set.id, pose.id, { useDepth }))}
-                        className={cn('flex-1 rounded px-2 py-0.5', Boolean(pose.useDepth) === useDepth ? 'bg-background font-semibold shadow-2xs' : 'text-muted-foreground')}
+                        className={cn('min-h-9 flex-1 rounded px-1.5', Boolean(pose.useDepth) === useDepth ? 'bg-background font-semibold shadow-2xs' : 'text-muted-foreground')}
                       >
                         {useDepth ? t('深度图') : t('白模')}
                       </button>
                     ))}
                   </div>
                 ) : (
-                  <Button size="xs" variant="outline" disabled={depthStates.length > 0} onClick={() => void createDepth(pose)}>
+                  <Button variant="outline" className="h-auto min-h-9 whitespace-normal text-xs" disabled={depthStates.length > 0} onClick={() => void createDepth(pose)}>
                     {depthStates.length > 0 ? <><LoaderCircleIcon className={cn(depthStates[0] === 'active' && 'animate-spin motion-reduce:animate-none')} />{t('深度图排队中')}</> : t('生成深度图')}
                   </Button>
                 )}
-                <div className="flex flex-wrap items-center gap-1">
-                  <Button size="icon-xs" variant="ghost" aria-label={t('前移')} disabled={i === 0} onClick={() => void updatePhotoshoot((state) => movePose(state, set.id, pose.id, -1))}><ArrowLeftIcon /></Button>
-                  <Button size="icon-xs" variant="ghost" aria-label={t('后移')} disabled={i === poses.length - 1} onClick={() => void updatePhotoshoot((state) => movePose(state, set.id, pose.id, 1))}><ArrowRightIcon /></Button>
-                  <Button size="xs" variant="secondary" className="ml-auto" disabled={!canShoot} onClick={() => void start('shot', (config) => burstJobs({ recipe, config, set, poses: [pose], perPose: 1 }))}>
+                <div className="mt-auto grid grid-cols-2 gap-1.5">
+                  <Button variant="outline" aria-label={t('前移')} disabled={i === 0} onClick={() => void updatePhotoshoot((state) => movePose(state, set.id, pose.id, -1))}><ArrowLeftIcon /></Button>
+                  <Button variant="outline" aria-label={t('后移')} disabled={i === poses.length - 1} onClick={() => void updatePhotoshoot((state) => movePose(state, set.id, pose.id, 1))}><ArrowRightIcon /></Button>
+                  <Button variant="secondary" className="col-span-2 h-10" disabled={!canShoot} onClick={() => void start('shot', (config) => burstJobs({ recipe, config, set, poses: [pose], perPose: 1 }))}>
                     <CameraIcon />{taken ? t('补拍') : t('只拍这张')}
                   </Button>
                 </div>

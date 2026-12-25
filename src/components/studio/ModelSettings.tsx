@@ -400,6 +400,7 @@ export function ModelSettings({ title, fold, prompt, showAdvanced, onAdvancedCha
               </div>
             )}
 
+            {showAdvanced && <>
             <Field label={t('人像图节点 (LoadImage)')}>
               <Select
                 value={apiConfig.comfyuiParams.portraitNodeId}
@@ -475,6 +476,7 @@ export function ModelSettings({ title, fold, prompt, showAdvanced, onAdvancedCha
                 </SelectContent>
               </Select>
             </Field>
+            </>}
           </>
         )}
 

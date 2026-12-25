@@ -49,7 +49,7 @@ export function FixShotDialog({ shot, set, pose, start, onClose }: Props) {
                 disabled={!prompt.trim()}
                 onClick={() => {
                   if (prompt !== automatic) void recordPrompt(`fix:${family}`, prompt)
-                  void start('shot', (config) => [shotJob(recipe, config, set, pose, promptFamily(config) === family ? prompt : undefined)])
+                  void start('shot', (config) => [shotJob(recipe, config, set, pose, promptFamily(config) === family ? prompt : undefined, shot.id)])
                   onClose(true)
                 }}
               >
