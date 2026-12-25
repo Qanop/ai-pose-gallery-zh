@@ -1,10 +1,11 @@
 import { Link } from '@tanstack/react-router'
-import { IdCardIcon, ShirtIcon, UserRoundIcon, XIcon, type LucideIcon } from 'lucide-react'
+import { IdCardIcon, ScanLineIcon, ShirtIcon, UserRoundIcon, XIcon, type LucideIcon } from 'lucide-react'
 import { Section } from '@/components/common/FormSection'
 import { Button } from '@/components/ui/button'
 import { characterName, costumeName, portraitStyle, t } from '@/i18n'
 import { referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
+import { useMyOutfits } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 
 interface SlotProps {
@@ -38,6 +39,7 @@ function Slot({ icon: Icon, label, to, empty, name, image, wide, onClear }: Slot
 
 export function ModelPanel() {
   const { recipe, setRecipeMode, setCharacter, setPortrait, setCostume } = useStudio()
+  const { state: outfits } = useMyOutfits()
   const isCharacter = recipe.mode === 'character'
   return (
     <Section
@@ -74,6 +76,18 @@ export function ModelPanel() {
           </>
         )}
       </div>
+      {!isCharacter && (
+        <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-1">
+          <span className="shrink-0 text-xs text-muted-foreground">{t('我的服装')}</span>
+          {outfits.map((outfit) => (
+            <button key={outfit.id} type="button" title={outfit.服装名称} aria-label={t('选用：{name}', { name: outfit.服装名称 })} aria-pressed={recipe.costume?.id === outfit.id} onClick={() => setCostume(outfit)}
+              className={cn('h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-background ring-2 ring-inset transition', recipe.costume?.id === outfit.id ? 'ring-primary' : 'ring-transparent hover:ring-border')}>
+              <img src={outfit.缩略图} alt="" className="h-full w-full object-cover" />
+            </button>
+          ))}
+          <Button size="sm" variant="outline" className="shrink-0" asChild><Link to="/extractor" search={{ tab: 'outfits' }}><ScanLineIcon />{t('从图片提取')}</Link></Button>
+        </div>
+      )}
     </Section>
   )
 }

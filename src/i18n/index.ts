@@ -2,7 +2,7 @@
 // - 中文文案直接写在源码中，同时作为翻译字典的 key；未翻译的文案自动回退为中文。
 // - 英文 / 泰文的界面文案在 src/i18n/locales/*.ts，数据标签在 data/i18n/<lang>/*.json（按原有 id 索引）。
 // - 发给图像模型的提示词始终使用原始数据，不受界面语言影响。
-import { createElement, Fragment, useSyncExternalStore, type ReactNode } from 'react'
+import { createElement, Fragment, useEffect, useSyncExternalStore, type ReactNode } from 'react'
 import type { CharacterCardItem, CostumeItem, PortraitItem, PoseGroup, PoseItem } from '@/types/gallery'
 
 export const LANGS = ['zh', 'en', 'th'] as const
@@ -93,6 +93,29 @@ export function loadEnCharacterPromptData(): Promise<{
   }
   return enCharacterPromptDataPromise
 }
+
+let english: Pick<DataLabels, 'poses' | 'costumes' | 'terms'> | null = null
+let englishPromise: Promise<void> | null = null
+
+/** 英文名称供只看得懂英文的图像模型使用，与界面语言无关；加载前与缺少译文时回退为原文。 */
+export function useEnglishNames(): boolean {
+  const ready = useSyncExternalStore(subscribe, () => english !== null, () => false)
+  useEffect(() => {
+    englishPromise ??= Promise.all([
+      loadJson(`/data/i18n/en/poses.json?v=${I18N_DATA_VERSION}`),
+      loadJson(`/data/i18n/en/costumes.json?v=${I18N_DATA_VERSION}`),
+      loadJson(`/data/i18n/en/terms.json?v=${I18N_DATA_VERSION}`),
+    ]).then(([poses, costumes, terms]) => {
+      english = { poses, costumes, terms }
+      listeners.forEach((fn) => fn())
+    })
+  }, [])
+  return ready
+}
+
+export const englishPoseName = (item: PoseItem) => english?.poses[poseKey(item.id)] || item.姿势名称
+export const englishCostumeName = (item: CostumeItem) => (english?.costumes[item.id] || item.服装名称).replaceAll('・', ', ')
+export const englishTerm = (zh: string) => english?.terms[zh] || zh
 
 async function loadResources(lang: Lang): Promise<Pick<State, 'ui' | 'data'>> {
   if (lang === 'zh') return { ui: {}, data: EMPTY }

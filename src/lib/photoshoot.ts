@@ -2,7 +2,7 @@
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { fillShotPrompt, poseFirstConfig, type PromptFamily, promptFamily, shotPromptTemplate } from '@/lib/shotPrompt'
+import { canSplitSteps, fillShotPrompt, fillSlots, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, shotPromptTemplate } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -12,6 +12,8 @@ export interface PoseSet {
   /** Shared by every shot of the group so the set looks like one session. */
   scene: string
   shotsPerPose: number
+  /** FLUX.2 only: 2 (default) poses the person first and dresses them after that, 1 does both at once. */
+  steps?: 1 | 2
   /** Edited prompt templates. Missing means the automatic one, which follows the model and outfit. */
   prompts?: Partial<Record<PromptFamily, string>>
   poses: PoseItem[]
@@ -39,27 +41,31 @@ export interface PhotoshootState {
 
 export type PhotoAspect = 'portrait' | 'landscape' | 'square'
 
-export interface PoseProposal {
+export interface Proposal {
   id: string
   url: string
-  /** Already added to a pose group. */
+  /** Already added to a pose group, or saved as an outfit. */
   added?: boolean
 }
 
-export interface PosePhoto {
+/** An uploaded picture and what was extracted from it. */
+export interface SourcePhoto {
   id: string
   name: string
   url: string
   aspect: PhotoAspect
-  /** The pose in words. Names the pose, guides the proposals and goes into the prompt of every shot. */
+  /** The pose or outfit in words. Names the result, guides the proposals and goes into the prompt of every shot. */
   hint?: string
-  proposals: PoseProposal[]
+  proposals: Proposal[]
 }
+
+export type PosePhoto = SourcePhoto
 
 /** Where a finished image goes. Stored with the active task, so a resumed task still finds its place. */
 export type JobTarget =
-  | { kind: 'shot'; setId: string; poseId: string; family?: PromptFamily }
+  | { kind: 'shot'; setId: string; poseId: string; family?: PromptFamily; prompt?: string }
   | { kind: 'proposal'; photoId: string }
+  | { kind: 'outfit'; photoId: string }
   | { kind: 'depth'; setId: string; poseId: string }
 
 export interface GenerationJob {
@@ -166,18 +172,22 @@ export function burstBlockers(recipe: RecipeState, config: ApiConfig): BurstBloc
 /** `prompt` replaces the group's prompt for this shot only. */
 export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem, prompt?: string): GenerationJob {
   const family = promptFamily(config)
+  // An own prompt may contain slots too, for example when it was copied from the group.
+  const full = prompt === undefined ? groupShotPrompt(recipe, config, set, pose) : fillShotPrompt(prompt, pose, set.scene, family)
+  const [first, dressing] = family === 'flux' && canSplitSteps(recipe, config) ? promptSteps(full) : [full, undefined]
   return {
     label: pose.姿势名称,
     recipe: { ...recipe, pose },
-    prompt: prompt ?? groupShotPrompt(recipe, config, set, pose),
-    config: poseFirstConfig(config),
-    target: { kind: 'shot', setId: set.id, poseId: pose.id, family },
+    prompt: first,
+    config: poseFirstConfig(config, dressing),
+    // The shot keeps both steps, so Fix can edit them.
+    target: { kind: 'shot', setId: set.id, poseId: pose.id, family, ...(dressing ? { prompt: full } : {}) },
   }
 }
 
 export function groupShotPrompt(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
   const family = promptFamily(config)
-  return fillShotPrompt(set.prompts?.[family] ?? shotPromptTemplate(recipe, config), pose, set.scene, family)
+  return fillShotPrompt(set.prompts?.[family] ?? shotPromptTemplate(recipe, config, set.steps), pose, set.scene, family)
 }
 
 /** One job per shot, pose after pose. `onlyMissing` leaves out shots that already exist, to continue a stopped burst. */
@@ -210,17 +220,17 @@ export const PROPOSAL_FOCUS = [
   '取景范围以及人物在画面中的位置和大小',
 ] as const
 
-export function buildMannequinPrompt(index: number, hint = ''): string {
-  return [
-    '请把图2照片中人物的姿势重建为一张姿势参考白模图。',
-    '• 画风：图1只提供画风，即纯白背景、干净的黑色线稿、带球形关节、没有五官的人体模型。不要采用图1的姿势和镜头角度。',
-    '• 姿势：严格复刻图2，四肢位置、关节角度、躯干倾斜与扭转、头部朝向、重心、镜头高度、拍摄角度和取景范围都与照片一致，左右方向不要镜像。照片中被画面裁切的部分保持裁切。',
-    '• 忽略图2人物的身份、五官、发型、服装、道具与背景；人数与照片一致，模型表面光滑、没有细节。',
-    `• 本次重点核对：${PROPOSAL_FOCUS[index % PROPOSAL_FOCUS.length]}。`,
-    ...(hint.trim() ? [`• 姿势补充说明（以此为准）：${hint.trim()}`] : []),
-    '只输出一张图，不要网格、文字、阴影或水印。',
-  ].join('\n')
-}
+export const FOCUS_SLOT = '{focus}'
+
+const MANNEQUIN_TEMPLATE = [
+  '请把图2照片中人物的姿势重建为一张姿势参考白模图。',
+  '• 画风：图1只提供画风，即纯白背景、干净的黑色线稿、带球形关节、没有五官的人体模型。不要采用图1的姿势和镜头角度。',
+  '• 姿势：严格复刻图2，四肢位置、关节角度、躯干倾斜与扭转、头部朝向、重心、镜头高度、拍摄角度和取景范围都与照片一致，左右方向不要镜像。照片中被画面裁切的部分保持裁切。',
+  '• 忽略图2人物的身份、五官、发型、服装、道具与背景；人数与照片一致，模型表面光滑、没有细节。',
+  `• 本次重点核对：${FOCUS_SLOT}。`,
+  `• 姿势补充说明（以此为准）：${POSE_SLOT}`,
+  '只输出一张图，不要网格、文字、阴影或水印。',
+].join('\n')
 
 export function buildDepthPrompt(): string {
   return [
@@ -247,17 +257,23 @@ export const FLUX_PROPOSAL_FOCUS = [
   'Check the camera: its height and angle, the foreshortening and where the body sits in the frame.',
 ] as const
 
-export function buildFluxMannequinPrompt(index: number, hint = ''): string {
-  // With a hint, the guess about hidden hands would only contradict it.
-  const focus = index % FLUX_PROPOSAL_FOCUS.length
-  return [
-    'Convert this photo into a clean black line drawing of a faceless jointed artist mannequin on a pure white background.',
-    'Keep exactly the same pose, limb positions, hand positions, head tilt, camera angle and framing.',
-    hint.trim() ? `About the pose: ${hint.trim()}.` : '',
-    hint.trim() && focus === 2 ? '' : FLUX_PROPOSAL_FOCUS[focus],
-    'The mannequin has a smooth blank head without face or hair, ball joints at shoulders, elbows, wrists, knees and ankles, and a smooth featureless bare plastic body.',
-    'Remove the hair, clothes, skirt, socks, shoes, floor and room. No shading, no text.',
-  ].filter(Boolean).join(' ')
+const FLUX_MANNEQUIN_TEMPLATE = [
+  'Convert this photo into a clean black line drawing of a faceless jointed artist mannequin on a pure white background.',
+  'Keep exactly the same pose, limb positions, hand positions, head tilt, camera angle and framing.',
+  `About the pose: ${POSE_SLOT}.`,
+  FOCUS_SLOT,
+  'The mannequin has a smooth blank head without face or hair, ball joints at shoulders, elbows, wrists, knees and ankles, and a smooth featureless bare plastic body.',
+  'Remove the hair, clothes, skirt, socks, shoes, floor and room. No shading, no text.',
+].join('\n')
+
+export const mannequinTemplate = (family: PromptFamily) => (family === 'flux' ? FLUX_MANNEQUIN_TEMPLATE : MANNEQUIN_TEMPLATE)
+
+function mannequinPrompt(template: string, family: PromptFamily, index: number, hint = ''): string {
+  const list: readonly string[] = family === 'flux' ? FLUX_PROPOSAL_FOCUS : PROPOSAL_FOCUS
+  const focus = index % list.length
+  // With a description, the guess about hidden hands would only contradict it.
+  const text = family === 'flux' && focus === 2 && hint.trim() ? '' : list[focus]
+  return fillSlots(template, { [POSE_SLOT]: hint, [FOCUS_SLOT]: text })
 }
 
 export const FLUX_DEPTH_PROMPT = 'Turn this line drawing into a smooth gray clay 3D sculpture of the same mannequin, one single uniform light gray material everywhere, softly lit from the camera, black background. Then show it as a z-depth pass: near is brighter, far is darker. Same pose, silhouette, position and framing. No lines, no text.'
@@ -293,7 +309,7 @@ export function proposalConfig(config: ApiConfig, aspect: PhotoAspect): ApiConfi
 }
 
 /** The subject alone, or two ordered references (style, subject). Character mode is the two-image path every provider supports. */
-function subjectRecipe(subject: string, style?: string): RecipeState {
+export function subjectRecipe(subject: string, style?: string): RecipeState {
   const pose: PoseItem = { id: 'pose-subject', source: 'upload', 体系: '', 姿势编号: '', 分类: '', 姿势名称: '', 角度: '', 缩略图: subject, 原图: subject, 检索: '' }
   if (!style) return { mode: 'mix', character: null, portrait: null, costume: null, pose, extraImages: [] }
   const character: CharacterCardItem = {
@@ -304,14 +320,13 @@ function subjectRecipe(subject: string, style?: string): RecipeState {
 }
 
 /** `queued` is the number of proposals already on their way, so each one checks another part of the pose. */
-export function proposalJobs(photo: PosePhoto, count: number, config: ApiConfig, queued = 0): GenerationJob[] {
-  const flux = promptFamily(config) === 'flux'
-  const prompt = flux ? buildFluxMannequinPrompt : buildMannequinPrompt
+export function proposalJobs(photo: PosePhoto, count: number, config: ApiConfig, queued = 0, template?: string): GenerationJob[] {
+  const family = promptFamily(config)
   return Array.from({ length: count }, (_, i) => ({
     label: photo.name,
-    recipe: subjectRecipe(photo.url, flux ? undefined : MANNEQUIN_STYLE_IMAGE),
+    recipe: subjectRecipe(photo.url, family === 'flux' ? undefined : MANNEQUIN_STYLE_IMAGE),
     // Continue through the focus list when more proposals are requested for the same photo.
-    prompt: prompt(photo.proposals.length + queued + i, photo.hint),
+    prompt: mannequinPrompt(template ?? mannequinTemplate(family), family, photo.proposals.length + queued + i, photo.hint),
     config: proposalConfig(config, photo.aspect),
     target: { kind: 'proposal', photoId: photo.id },
   }))

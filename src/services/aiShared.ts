@@ -248,7 +248,7 @@ export function buildRecipePrompt(recipe: RecipeState, stylePreset = 'realistic'
     costumeIdx = idx
     clauses.push(
       active.costume.source === 'upload'
-        ? `• 服装：让人物穿上图${idx}中展示的整套服装和配饰，每件单品的颜色、款式、面料与配饰都以图${idx}为准。`
+        ? `• 服装：让人物穿上图${idx}中展示的整套服装和配饰${active.costume.关键词 ? `（${active.costume.关键词}）` : ''}，每件单品的颜色、款式、面料与配饰都以图${idx}为准。`
         : `• 服装：让人物穿上图${idx}中展示的整套服装和配饰（参考名称：${active.costume.服装名称}），每件单品的颜色、款式、面料与配饰都以图${idx}为准，名称仅作辅助说明。`
     )
     idx++
@@ -262,7 +262,7 @@ export function buildRecipePrompt(recipe: RecipeState, stylePreset = 'realistic'
     const body = isPhoto
       ? `最终画面中的人物是真人，皮肤真实自然${wear}`
       : `人物的肤色与质感按风格要求呈现${wear}`
-    const poseWords = active.pose.source === 'custom' ? active.pose.姿势说明?.trim() : [active.pose.姿势名称, active.pose.角度].filter(Boolean).join('，')
+    const poseWords = active.pose.source === 'custom' || active.pose.姿势说明?.trim() ? active.pose.姿势说明?.trim() : [active.pose.姿势名称, active.pose.角度].filter(Boolean).join('，')
     clauses.push(
       active.pose.source === 'upload'
         ? `• 姿势：按照图${idx}中的人物动作和镜头角度摆姿势；仅参考姿势与构图，不复制图${idx}人物的外观与服装，${body}。`

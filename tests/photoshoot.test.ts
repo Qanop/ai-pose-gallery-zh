@@ -10,6 +10,10 @@ import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
 import en from '../src/i18n/locales/en'
 import th from '../src/i18n/locales/th'
 import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose } from '../src/lib/poseDescription'
+import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
+import { IMPROVEMENTS } from '../src/lib/promptImprovements'
+import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
+import { poseText, shotPromptTemplate } from '../src/lib/shotPrompt'
 import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
 import { installedComfyPreset } from '../src/services/aiGenerator'
 import { COMFYUI_WORKFLOW_TEMPLATES, comfyPresetParams, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '../src/services/aiShared'
@@ -203,25 +207,79 @@ test('a missing model set switches to an installed workflow with the same refere
   }
 })
 
-test('a FLUX.2 shot puts the pose first and keeps changed parameters', () => {
+/** Images a sampler sees, first one first: follow the chain back from its guider. */
+const referenceOrder = (workflow: any, guider: string) => {
+  const order: string[] = []
+  for (let id = workflow[guider].inputs.positive[0]; workflow[id].class_type === 'ReferenceLatent'; id = workflow[id].inputs.conditioning[0]) order.unshift(workflow[id].inputs.latent[0])
+  return order
+}
+
+test('a FLUX.2 shot poses the person first, dresses them after that and keeps changed parameters', () => {
   const costume = { id: 'c', 服装名称: '酒红色女衫', 预览图: 'img/c.webp', 缩略图: '', 标签: [] } as unknown as RecipeState['costume']
   const base = comfyConfig('flux2klein_3img')
   const config = { ...base, comfyuiParams: { ...base.comfyuiParams, parameterOverrides: { workflowId: workflowIdentity(base.comfyuiParams.workflowJson), values: { '44': { steps: 6 } } } } }
   const seated = customPose('p', 'Seated', 'data:,M', 'sitting cross-legged')
-  const job = shotJob({ ...recipe, costume }, config, activeSet(group())!, seated)
+  const set = activeSet(group())!
+  const job = shotJob({ ...recipe, costume }, config, set, seated)
   const params = job.config.comfyuiParams
   const workflow = JSON.parse(params.workflowJson)
-  // Follow the chain back from the sampler: outfit, portrait, pose, prompt.
-  const order: string[] = []
-  for (let id = workflow['42'].inputs.positive[0]; workflow[id].class_type === 'ReferenceLatent'; id = workflow[id].inputs.conditioning[0]) order.unshift(id.slice(0, -1))
-  assert.deepEqual(order, [params.poseNodeId, params.portraitNodeId, params.costumeNodeId])
+  // Pass 1 never sees the outfit, pass 2 changes the result of pass 1.
+  assert.deepEqual(referenceOrder(workflow, '42'), ['32', '12'])
+  assert.deepEqual(referenceOrder(workflow, '64'), ['61', '22'])
+  assert.deepEqual(workflow['61'].inputs.pixels, ['48', 0])
+  assert.deepEqual(workflow['49'].inputs.images, ['67', 0])
+  for (const node of Object.values<any>(workflow)) for (const value of Object.values(node.inputs)) if (Array.isArray(value)) assert.ok(workflow[value[0]], `missing node ${value[0]}`)
   assert.equal(params.parameterOverrides?.workflowId, workflowIdentity(params.workflowJson))
-  assert.match(job.prompt, /mannequin in image 1.*person from image 2/)
-  assert.match(job.prompt, /outfit of image 3 \(酒红色女衫\)/)
   assert.match(job.prompt, /The pose: sitting cross-legged\./)
+  assert.doesNotMatch(job.prompt, /酒红色女衫|---/)
+  assert.match(workflow['60'].inputs.text, /outfit of image 2 \(酒红色女衫\)/)
+  assert.match(workflow['60'].inputs.text, /The pose stays: /)
+  // The shot keeps both steps for Fix; the mapped prompt node stays the only one the studio fills in.
+  assert.equal(job.target.kind === 'shot' && job.target.prompt, `${job.prompt}\n---\n${workflow['60'].inputs.text}`)
+
+  const fast = shotJob({ ...recipe, costume }, config, { ...set, steps: 1 }, seated)
+  assert.deepEqual(referenceOrder(JSON.parse(fast.config.comfyuiParams.workflowJson), '42'), ['32', '12', '22'])
+  assert.match(fast.prompt, /outfit of image 3 \(酒红色女衫\)/)
+  // Without an outfit image there is nothing to put on.
+  assert.doesNotMatch(shotJob(recipe, config, set, seated).prompt, /---/)
   // The saved settings and the other services keep their order.
   assert.equal(config.comfyuiParams.workflowJson, base.comfyuiParams.workflowJson)
-  assert.match(shotJob(recipe, withKey('gemini'), activeSet(group())!, seated).prompt, /按照图2中人体模型.*（sitting cross-legged）/)
+  assert.match(shotJob(recipe, withKey('gemini'), set, seated).prompt, /按照图2中人体模型.*（sitting cross-legged）/)
+})
+
+test('library poses say what the body rests on, and own words replace the automatic ones', () => {
+  const sitting = { ...pose('a'), 分类: '坐姿' }
+  assert.match(poseText(sitting, 'flux'), /^sitting flat on the floor, /)
+  assert.equal(poseText({ ...sitting, 姿势说明: ' mine ' }, 'flux'), 'mine')
+  assert.equal(poseText(sitting), '姿势a，正面')
+})
+
+test('outfits are extracted upright and keep their words in the prompts', () => {
+  const photo: OutfitPhoto = { id: 'o', name: 'Knight', url: 'data:,O', aspect: 'landscape', style: 'cosplay', hint: 'silver armor', proposals: [] }
+  const [job] = outfitJobs(photo, 1, comfyConfig('flux2klein_3img'))
+  assert.deepEqual(job.target, { kind: 'outfit', photoId: 'o' })
+  assert.match(job.prompt, /silver armor[\s\S]*cosplay/)
+  assert.doesNotMatch(job.prompt, /[{}]/)
+  assert.match(outfitJobs({ ...photo, hint: '' }, 1, comfyConfig('flux2klein_3img'))[0].prompt, /empty gray background/)
+  assert.doesNotMatch(outfitJobs({ ...photo, hint: '' }, 1, comfyConfig('flux2klein_3img'))[0].prompt, /named here/)
+  assert.doesNotMatch(outfitJobs({ ...photo, hint: '' }, 1, withKey('gemini'))[0].prompt, /[{}]|服装说明/)
+  const worn = { ...recipe, costume: customOutfit('o', 'Knight', 'data:,O', 'silver armor') }
+  for (const config of [comfyConfig('flux2klein_3img'), withKey('gemini')]) assert.match(shotPromptTemplate(worn, config), /silver armor/)
+  assert.equal(recipeBackup(worn).costume, null)
+})
+
+test('prompt versions: names stay, history is limited, one click adds and removes a line', () => {
+  let list: PromptVersion[] = []
+  for (let i = 0; i < HISTORY_LIMIT + 5; i++) list = recordVersion(list, { id: `h${i}`, scope: 'a', text: `text ${i}`, createdAt: i })
+  list = saveVersion(list, { id: 's', scope: 'a', text: 'text 20', name: 'Best', createdAt: 100 })
+  list = recordVersion(recordVersion(list, { id: 'x', scope: 'a', text: 'text 20', createdAt: 101 }), { id: 'b', scope: 'b', text: 'other', createdAt: 102 })
+  const { saved, history } = versionsOf(list, 'a')
+  assert.deepEqual(saved.map((item) => item.name), ['Best'])
+  assert.equal(history.length, HISTORY_LIMIT - 1)
+  assert.equal(history[0].text, `text ${HISTORY_LIMIT + 4}`)
+  assert.equal(changedLine('same\nnew', 'same\nold'), 'new')
+  assert.equal(toggleLine(toggleLine('a\nb', 'c'), 'c'), 'a\nb')
+  for (const { label } of Object.values(IMPROVEMENTS).flat()) assert.ok(en[label] && th[label], label)
 })
 
 test('an edited group prompt fills its slots per pose, and empty slots leave no trace', () => {
@@ -234,6 +292,8 @@ test('an edited group prompt fills its slots per pose, and empty slots leave no 
   // The prompt for one image order is not used for the other.
   assert.doesNotMatch(shotJob(recipe, comfyConfig('flux2klein_3img'), activeSet(state)!, unnamed).prompt, /^A /)
   assert.equal(shotJob(recipe, withKey('gemini'), activeSet(state)!, unnamed, 'mine').prompt, 'mine')
+  // Slots copied into the prompt of one shot are filled in as well.
+  assert.equal(shotJob(recipe, withKey('gemini'), activeSet(state)!, pose('a'), 'own {pose}').prompt, 'own 姿势a，正面')
 })
 
 test('pose words name the pose and file names without meaning are dropped', () => {

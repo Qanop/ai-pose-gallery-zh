@@ -1,12 +1,14 @@
 import { Link } from '@tanstack/react-router'
-import { ArrowLeftIcon, ArrowRightIcon, CameraIcon, LoaderCircleIcon, PersonStandingIcon, PlusIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { ArrowLeftIcon, ArrowRightIcon, CameraIcon, LoaderCircleIcon, PersonStandingIcon, PlusIcon, ScanLineIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { isNsfwPose } from '@/api/gallery'
 import { Field, Section } from '@/components/common/FormSection'
+import type { OpenZoom } from '@/components/common/useImageZoom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { poseName, t, term } from '@/i18n'
 import { burstJobs, depthJob, describePose, movePose, patchPose, patchSet, photoAspect, type PoseSet, removePose, setAllDepth, type Shot } from '@/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
+import { poseText, promptFamily } from '@/lib/shotPrompt'
 import { cn } from '@/lib/utils'
 import { loadImage } from '@/services/aiShared'
 import { deleteSet, newSet, updatePhotoshoot } from '@/store/photoshootStore'
@@ -21,15 +23,16 @@ interface Props {
   shots: Shot[]
   canShoot: boolean
   start: StartJobs
-  onZoom: (url: string) => void
+  onZoom: OpenZoom
 }
 
 export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Props) {
-  const { recipe, safeMode } = useStudio()
+  const { recipe, apiConfig, safeMode } = useStudio()
+  const family = promptFamily(apiConfig)
   const { statesOf } = useQueue()
   const poses = set ? set.poses.filter((pose) => !safeMode || !isNsfwPose(pose)) : []
   const hidden = (set?.poses.length ?? 0) - poses.length
-  const setBusy = set ? statesOf((target) => target.kind !== 'proposal' && target.setId === set.id).length > 0 : false
+  const setBusy = set ? statesOf((target) => 'setId' in target && target.setId === set.id).length > 0 : false
   const depthReady = poses.filter(poseHasDepth)
 
   const createDepth = async (pose: PoseItem) => {
@@ -87,6 +90,7 @@ export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Prop
 
       <div className="flex flex-wrap items-center gap-1.5">
         <Button size="sm" asChild><Link to="/poses"><PersonStandingIcon />{t('从姿势库添加')}</Link></Button>
+        <Button size="sm" variant="outline" asChild><Link to="/extractor" search={{ tab: 'poses' }}><ScanLineIcon />{t('从照片提取')}</Link></Button>
         {set && depthReady.length > 0 && (
           <>
             <Button size="sm" variant="outline" onClick={() => void updatePhotoshoot((state) => setAllDepth(state, set.id, false))}>{t('全部用白模')}</Button>
@@ -108,7 +112,7 @@ export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Prop
             return (
               <li key={pose.id} className="flex min-w-0 flex-col gap-1.5 rounded-2xl bg-background p-2">
                 <div className="relative aspect-3/4 overflow-hidden rounded-xl bg-muted">
-                  <button type="button" aria-label={t('放大：{name}', { name: poseName(pose) })} onClick={() => onZoom(referenceImageUrl(poseImagePath(pose)))} className="block h-full w-full cursor-zoom-in">
+                  <button type="button" aria-label={t('放大：{name}', { name: poseName(pose) })} onClick={() => onZoom(referenceImageUrl(poseImagePath(pose)), poses.map((item) => referenceImageUrl(poseImagePath(item))))} className="block h-full w-full cursor-zoom-in">
                     <img src={referenceImageUrl(poseThumbPath(pose))} alt={poseName(pose)} loading="lazy" className="h-full w-full object-contain" />
                   </button>
                   <span className="absolute top-1.5 left-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white">{i + 1}</span>
@@ -129,19 +133,19 @@ export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Prop
                   )}
                 </div>
                 <div className="truncate text-xs font-medium" title={poseName(pose)}>{poseName(pose)}{pose.角度 ? ` · ${term(pose.角度)}` : ''}</div>
-                {pose.source === 'custom' && (
-                  <Input
-                    value={pose.姿势说明 ?? ''}
-                    maxLength={200}
-                    className="h-7 px-2 text-xs"
-                    aria-label={t('姿势描述：{name}', { name: poseName(pose) })}
-                    placeholder={t('描述姿势，如：盘腿坐在地上')}
-                    onChange={(e) => {
-                      const value = e.target.value
-                      void updatePhotoshoot((state) => patchPose(state, set.id, pose.id, describePose(value, t('照片姿势'))))
-                    }}
-                  />
-                )}
+                <Input
+                  value={pose.姿势说明 ?? ''}
+                  maxLength={200}
+                  className="h-7 px-2 text-xs"
+                  aria-label={t('姿势描述：{name}', { name: poseName(pose) })}
+                  placeholder={poseText(pose, family) || t('描述姿势，如：盘腿坐在地上')}
+                  title={poseText(pose, family)}
+                  onChange={(e) => {
+                    const value = e.target.value
+                    // Library poses keep their name; the words only replace what the prompt says about them.
+                    void updatePhotoshoot((state) => patchPose(state, set.id, pose.id, pose.source === 'custom' ? describePose(value, t('照片姿势')) : { 姿势说明: value }))
+                  }}
+                />
                 {hasDepth ? (
                   <div className="inline-flex rounded-md bg-muted p-0.5 text-[11px]">
                     {[false, true].map((useDepth) => (
@@ -173,7 +177,7 @@ export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Prop
           })}
         </ol>
       ) : (
-        <p className="rounded-xl bg-background px-4 py-8 text-center text-sm text-muted-foreground">{t('选组还是空的。从姿势库添加，或用下方的照片重建姿势。')}</p>
+        <p className="rounded-xl bg-background px-4 py-8 text-center text-sm text-muted-foreground">{t('选组还是空的。从姿势库添加，或从照片提取姿势。')}</p>
       )}
     </Section>
   )

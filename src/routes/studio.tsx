@@ -4,7 +4,6 @@ import { useQueryClient } from '@tanstack/react-query'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import {
   CircleAlertIcon,
-  CopyIcon,
   DicesIcon,
   DownloadIcon,
   IdCardIcon,
@@ -14,7 +13,6 @@ import {
   LinkIcon,
   LoaderCircleIcon,
   PersonStandingIcon,
-  RotateCcwIcon,
   ShirtIcon,
   SparklesIcon,
   Trash2Icon,
@@ -29,13 +27,13 @@ import { GenerationControls } from '@/components/studio/GenerationControls'
 import { ComfyConnectionStatus } from '@/components/studio/ComfyConnectionStatus'
 import { ModelSettings } from '@/components/studio/ModelSettings'
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
+import { PromptEditor } from '@/components/common/PromptEditor'
 import { PageHeader } from '@/components/common/PageHeader'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Textarea } from '@/components/ui/textarea'
 import {
   buildRecipePrompt,
   effectiveRecipe,
@@ -821,32 +819,8 @@ function StudioPage() {
           <Section
             title={t('3. 提示词 (Prompt)')}
             className="@lg/section:grid-cols-1"
-            actions={
-              <div className="flex items-center gap-1.5">
-                <Button variant="ghost" size="sm" onClick={() => setCustomPrompt(null)}>
-                  <RotateCcwIcon className="size-3.5" />
-                  {t('重置')}
-                </Button>
-                <Button
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    void navigator.clipboard.writeText(prompt)
-                    toast.success(t('已复制'))
-                  }}
-                >
-                  <CopyIcon className="size-3.5" />
-                  {t('复制')}
-                </Button>
-              </div>
-            }
           >
-            <Textarea
-              value={prompt}
-              onChange={(e) => setCustomPrompt(e.target.value)}
-              rows={5}
-              className="bg-background font-mono text-xs leading-relaxed"
-            />
+            <PromptEditor scope="studio" kind="shot" family="default" value={prompt} automatic={defaultPrompt} label={t('3. 提示词 (Prompt)')} rows={6} onChange={setCustomPrompt} />
           </Section>
 
           {/* 吸底悬浮生成操作栏：无论滚动到哪一步都能一键点击生成 */}

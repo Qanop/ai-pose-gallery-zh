@@ -3,18 +3,27 @@ import { idbDelete, idbRead, idbWrite } from '@/lib/idbStorage'
 import { toast } from '@/lib/notifications'
 import {
   activeSet, addPoses, createSet, EMPTY_PHOTOSHOOT, type JobTarget, patchPose, type PhotoshootState, type PosePhoto,
-  removePose, removeSet, type Shot, shotImageKey,
+  removePose, removeSet, type Shot, shotImageKey, type SourcePhoto,
 } from '@/lib/photoshoot'
+import type { OutfitPhoto } from '@/lib/outfitExtract'
 import { loadImage } from '@/services/aiShared'
-import type { ImageProviderId, PoseItem } from '@/types/gallery'
+import type { CostumeItem, ImageProviderId, PoseItem } from '@/types/gallery'
 import { t } from '@/i18n'
 import { createPersistedStore } from './persistedStore'
 
 const photoshoot = createPersistedStore<PhotoshootState>('pose_atlas_photoshoot_v1', EMPTY_PHOTOSHOOT)
 const photos = createPersistedStore<PosePhoto[]>('pose_atlas_pose_photos_v1', [])
 
+const outfitPhotos = createPersistedStore<OutfitPhoto[]>('pose_atlas_outfit_photos_v1', [])
+const myOutfits = createPersistedStore<CostumeItem[]>('pose_atlas_my_outfits_v1', [])
+/** Edited extraction prompts, keyed by kind and prompt family. Missing means the automatic one. */
+const extractPrompts = createPersistedStore<Record<string, string | undefined>>('pose_atlas_extract_prompts_v1', {})
+
 export const usePhotoshoot = photoshoot.use
 export const usePosePhotos = photos.use
+export const useOutfitPhotos = outfitPhotos.use
+export const useMyOutfits = myOutfits.use
+export const useExtractPrompts = extractPrompts.use
 
 const reportFailure = () => { toast.error(t('写真会话保存失败，请检查浏览器存储空间')) }
 
@@ -25,6 +34,10 @@ export function updatePhotoshoot(change: (state: PhotoshootState) => PhotoshootS
 export function updatePosePhotos(change: (state: PosePhoto[]) => PosePhoto[]) {
   return photos.update(change).catch(reportFailure)
 }
+
+export const updateOutfitPhotos = (change: (state: OutfitPhoto[]) => OutfitPhoto[]) => outfitPhotos.update(change).catch(reportFailure)
+export const updateMyOutfits = (change: (state: CostumeItem[]) => CostumeItem[]) => myOutfits.update(change).catch(reportFailure)
+export const setExtractPrompt = (key: string, text: string | null) => extractPrompts.update((state) => ({ ...state, [key]: text ?? undefined })).catch(reportFailure)
 
 export function newSet(name?: string) {
   return updatePhotoshoot((state) => createSet(state, crypto.randomUUID(), name || t('选组 {n}', { n: state.sets.length + 1 })))
@@ -63,10 +76,10 @@ async function referencePng(src: string, maxSide = 1200): Promise<string> {
 
 /** Store a finished image where its job asked for it. Throws when it could not be saved. */
 export async function deliverJobResult(target: JobTarget, result: { imageUrl: string; model: string; provider: ImageProviderId; prompt: string }) {
-  if (target.kind === 'proposal') {
-    const url = await referencePng(result.imageUrl)
-    await photos.update((state) => state.map((photo) => photo.id === target.photoId
-      ? { ...photo, proposals: [...photo.proposals, { id: crypto.randomUUID(), url }] } : photo))
+  if (target.kind === 'proposal' || target.kind === 'outfit') {
+    const proposal = { id: crypto.randomUUID(), url: await referencePng(result.imageUrl) }
+    const add = <T extends SourcePhoto>(list: T[]) => list.map((photo) => (photo.id === target.photoId ? { ...photo, proposals: [...photo.proposals, proposal] } : photo))
+    await (target.kind === 'proposal' ? photos.update(add) : outfitPhotos.update(add))
     return
   }
   if (target.kind === 'depth') {
@@ -78,7 +91,7 @@ export async function deliverJobResult(target: JobTarget, result: { imageUrl: st
   const pose = photoshoot.get().sets.find((set) => set.id === target.setId)?.poses.find((item) => item.id === target.poseId)
   const shot: Shot = {
     id: crypto.randomUUID(), setId: target.setId, poseId: target.poseId, poseName: pose?.姿势名称 ?? '', createdAt: Date.now(),
-    provider: result.provider, model: result.model, prompt: result.prompt, family: target.family,
+    provider: result.provider, model: result.model, prompt: target.prompt ?? result.prompt, family: target.family,
   }
   // Image first: a shot in the list must always have its image.
   await idbWrite(shotImageKey(shot.id), await (await fetch(result.imageUrl)).blob())
