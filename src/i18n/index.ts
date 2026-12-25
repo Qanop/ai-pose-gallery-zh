@@ -190,7 +190,7 @@ export function poseName(item: PoseItem | PoseGroup): string {
   return state.data.poses[poseKey(item.id)] || item.姿势名称
 }
 
-export function costumeName(item: CostumeItem): string {
+export function costumeName(item: Pick<CostumeItem, 'id' | '服装名称'>): string {
   return state.data.costumes[item.id] || item.服装名称
 }
 
@@ -202,7 +202,7 @@ export function portraitTitle(item: PortraitItem): string {
   return term(item.标题)
 }
 
-export function characterName(item: CharacterCardItem): string {
+export function characterName(item: Pick<CharacterCardItem, 'id' | '姓名'>): string {
   return state.data.characters[item.id]?.name || item.姓名
 }
 

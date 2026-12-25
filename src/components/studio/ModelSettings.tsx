@@ -3,7 +3,7 @@ import {
   ScanSearchIcon, SlidersHorizontalIcon,
 } from 'lucide-react'
 import { type ChangeEvent, useMemo, useRef, useState } from 'react'
-import { Field, Section } from '@/components/common/FormSection'
+import { Field, type Fold, Section } from '@/components/common/FormSection'
 import { GptSizeFields } from '@/components/studio/GptSizeFields'
 import { WorkflowParameters } from '@/components/studio/WorkflowParameters'
 import { Button } from '@/components/ui/button'
@@ -28,6 +28,7 @@ const PROVIDER_LIST: ImageProviderId[] = ['gemini', 'gpt', 'qwen', 'doubao', 'pi
 
 interface Props {
   title: string
+  fold?: Fold
   /** Written into the exported workflow. */
   prompt: string
   showAdvanced: boolean
@@ -37,7 +38,7 @@ interface Props {
 }
 
 /** Image service, model, workflow and parameters. Shared by the studio and the photoshoot page. */
-export function ModelSettings({ title, prompt, showAdvanced, onAdvancedChange, onPreview, onUploadingChange }: Props) {
+export function ModelSettings({ title, fold, prompt, showAdvanced, onAdvancedChange, onPreview, onUploadingChange }: Props) {
   const {
     apiConfig, updateApiConfig, updateProviderConfig, updatePixAiParams, updateGptParams, updateGeminiParams, updateQwenParams,
     updateDoubaoParams, updateComfyUiParams,
@@ -169,6 +170,7 @@ export function ModelSettings({ title, prompt, showAdvanced, onAdvancedChange, o
     <>
       <Section
         title={title}
+        fold={fold}
         actions={
           <Button variant="ghost" size="sm" onClick={() => onAdvancedChange(!showAdvanced)}>
             <SlidersHorizontalIcon className="size-3.5" />

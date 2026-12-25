@@ -31,6 +31,11 @@ export function ProposalCard({ photo, title, pending, canGenerate, children, add
   // The source comes first, so the arrows compare it with every proposal.
   const zoom = (url: string) => onZoom(url, [photo.url, ...proposals.map((proposal) => proposal.url)])
 
+  const unsaved = proposals.filter((proposal) => !proposal.added).length
+  const remove = () => {
+    if (!unsaved || window.confirm(t('移除照片会同时删除 {n} 张尚未保存的候选，此操作无法撤销。', { n: unsaved }))) onRemove()
+  }
+
   return (
     <div className="grid min-w-0 gap-3 rounded-2xl bg-background p-3 @xl/section:grid-cols-[200px_minmax(0,1fr)]">
       <div className="flex min-w-0 gap-3 @xl/section:flex-col">
@@ -47,7 +52,7 @@ export function ProposalCard({ photo, title, pending, canGenerate, children, add
           ) : (
             <Button size="sm" disabled={!canGenerate} onClick={() => onPropose(FIRST_PROPOSALS)}><SparklesIcon />{t('生成 {n} 张候选', { n: FIRST_PROPOSALS })}</Button>
           )}
-          <Button size="sm" variant="ghost" disabled={pending.length > 0} onClick={onRemove}><Trash2Icon />{t('移除照片')}</Button>
+          <Button size="sm" variant="ghost" disabled={pending.length > 0} onClick={remove}><Trash2Icon />{t('移除照片')}</Button>
         </div>
       </div>
 

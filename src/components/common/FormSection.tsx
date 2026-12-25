@@ -1,18 +1,34 @@
+import { ChevronDownIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 
+export interface Fold {
+  open: boolean
+  onToggle: () => void
+  /** Shown instead of the description while the section is closed. */
+  summary: string
+}
+
 // 设置页的分组卡片
-export function Section({ title, desc, actions, children, className }: { title: string; desc?: string; actions?: ReactNode; children: ReactNode; className?: string }) {
+export function Section({ title, desc, actions, fold, children, className }: { title: string; desc?: string; actions?: ReactNode; fold?: Fold; children: ReactNode; className?: string }) {
+  const closed = fold !== undefined && !fold.open
+  const text = closed ? fold.summary : desc
   return (
     <section className="@container/section min-w-0 rounded-[22px] bg-muted p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 [overflow-wrap:anywhere]">
-          <h2 className="text-base font-semibold">{title}</h2>
-          {desc && <p className="mt-1 text-sm text-muted-foreground">{desc}</p>}
+          <h2 className="text-base font-semibold">
+            {fold ? (
+              <button type="button" aria-expanded={fold.open} onClick={fold.onToggle} className="-my-2 flex min-h-11 items-center gap-2 py-2 text-left">
+                <ChevronDownIcon className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', closed && '-rotate-90')} />{title}
+              </button>
+            ) : title}
+          </h2>
+          {text && <p className="mt-1 text-sm text-muted-foreground">{text}</p>}
         </div>
-        {actions && <div className="flex max-w-full flex-wrap items-center gap-1.5 [&>div]:flex-wrap">{actions}</div>}
+        {actions && !closed && <div className="flex max-w-full flex-wrap items-center gap-1.5 [&>div]:flex-wrap">{actions}</div>}
       </div>
-      <div className={cn('mt-4 grid min-w-0 gap-4 @lg/section:grid-cols-2', className)}>{children}</div>
+      <div className={cn('mt-4 grid min-w-0 gap-4 @lg/section:grid-cols-2', className, closed && 'hidden')}>{children}</div>
     </section>
   )
 }

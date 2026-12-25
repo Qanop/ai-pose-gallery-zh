@@ -91,7 +91,7 @@ export async function deliverJobResult(target: JobTarget, result: { imageUrl: st
   const pose = photoshoot.get().sets.find((set) => set.id === target.setId)?.poses.find((item) => item.id === target.poseId)
   const shot: Shot = {
     id: crypto.randomUUID(), setId: target.setId, poseId: target.poseId, poseName: pose?.姿势名称 ?? '', createdAt: Date.now(),
-    provider: result.provider, model: result.model, prompt: target.prompt ?? result.prompt, family: target.family,
+    provider: result.provider, model: result.model, prompt: target.prompt ?? result.prompt, family: target.family, look: target.look, isNew: true,
   }
   // Image first: a shot in the list must always have its image.
   await idbWrite(shotImageKey(shot.id), await (await fetch(result.imageUrl)).blob())

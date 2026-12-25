@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -75,6 +75,16 @@ test('a burst makes one job per pose, in group order, with only the pose changin
     assert.ok(job.prompt.includes(job.recipe.pose!.姿势名称))
     assert.deepEqual(job.target, { kind: 'shot', setId: 's', poseId: job.recipe.pose!.id, family: 'default' })
   }
+})
+
+test('new shots stay new until they are opened or the next round starts', () => {
+  const shot = (id: string, setId: string): Shot => ({ id, setId, poseId: 'a', poseName: '', createdAt: 1, provider: 'gemini', model: '', prompt: '', isNew: true })
+  const state = { ...group(), shots: [shot('1', 's'), shot('2', 's'), shot('3', 'other')] }
+  const fresh = (value: typeof state) => value.shots.filter((item) => item.isNew).map((item) => item.id)
+  const opened = markSeen(state, 's', ['1']) as typeof state
+  assert.deepEqual(fresh(opened), ['2', '3'])
+  assert.deepEqual(fresh(markSeen(opened, 's') as typeof state), ['3'])
+  assert.equal(markSeen(opened, 's', ['1']), opened)
 })
 
 test('continuing a stopped burst queues only the missing shots', () => {
@@ -264,6 +274,8 @@ test('outfits are extracted upright and keep their words in the prompts', () => 
   assert.doesNotMatch(outfitJobs({ ...photo, hint: '' }, 1, comfyConfig('flux2klein_3img'))[0].prompt, /named here/)
   assert.doesNotMatch(outfitJobs({ ...photo, hint: '' }, 1, withKey('gemini'))[0].prompt, /[{}]|服装说明/)
   const worn = { ...recipe, costume: customOutfit('o', 'Knight', 'data:,O', 'silver armor') }
+  const target = shotJob(worn, withKey('gemini'), activeSet(group())!, pose('a')).target
+  assert.deepEqual(target.kind === 'shot' && target.look, { kind: 'costume', id: 'o', name: 'Knight' })
   for (const config of [comfyConfig('flux2klein_3img'), withKey('gemini')]) assert.match(shotPromptTemplate(worn, config), /silver armor/)
   assert.equal(recipeBackup(worn).costume, null)
 })

@@ -952,7 +952,13 @@ const dict: Record<string, string> = {
   "从图片提取": "Extract from a picture",
   "从照片提取": "Extract from photos",
   "选组还是空的。从姿势库添加，或从照片提取姿势。": "This group is empty. Add poses from the library or extract them from photos.",
-  "4. 连拍提示词": "4. Burst prompt",
+  "模型与参数": "Model and parameters",
+  "连拍提示词": "Burst prompt",
+  "自动生成": "Automatic",
+  "已手动修改": "Edited by hand",
+  "查看成片": "Show shots",
+  "新成片": "New",
+  "移除照片会同时删除 {n} 张尚未保存的候选，此操作无法撤销。": "Removing the photo also deletes its unsaved proposals ({n}). This cannot be undone.",
   "身体控制": "Body control",
   "身体准确（两步）": "Accurate body (2 steps)",
   "快速（一步）": "Fast (1 step)",
@@ -966,7 +972,6 @@ const dict: Record<string, string> = {
   "生成队列": "Queue",
   "与连拍共用一个队列，逐张生成。": "Shared with the photoshoot, one image at a time.",
   "目前没有任务。": "Nothing is running.",
-  "3. 模型与参数": "3. Model and parameters",
   "提示词版本保存失败，请检查浏览器存储空间": "The prompt version could not be saved. Check your browser storage.",
 }
 

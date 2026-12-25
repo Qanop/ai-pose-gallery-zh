@@ -8,6 +8,8 @@ import { type BurstBlocker, burstJobs, patchSet, type PoseSet, type Shot, SHOTS_
 import { updatePhotoshoot } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { ApiConfig } from '@/types/gallery'
+import { batchIndex } from '@/lib/generationBatch'
+import { cn } from '@/lib/utils'
 import { QueueProblems, QueueStatus } from './QueueStatus'
 import type { StartJobs } from './useStartJobs'
 
@@ -20,13 +22,64 @@ interface Props {
   startError: string
 }
 
-export function BurstPanel({ set, shots, blockers, start, checking, startError }: Props) {
-  const { recipe, apiConfig, safeMode, batch, activeTask, isGenerating } = useStudio()
+function useBurst({ set, shots, blockers, checking }: Pick<Props, 'set' | 'shots' | 'blockers' | 'checking'>) {
+  const { recipe, apiConfig, safeMode, activeTask, isGenerating } = useStudio()
   const poses = set ? set.poses.filter((pose) => !safeMode || !isNsfwPose(pose)) : []
   const build = (config: ApiConfig, onlyMissing = false) => (set ? burstJobs({ recipe, config, set, poses, shots, onlyMissing }) : [])
   const all = build(apiConfig)
   const missing = build(apiConfig, true)
-  const missingReferences = blockers.filter((item) => item.kind === 'reference').map((item) => t(item.text))
+  const references = blockers.filter((item) => item.kind === 'reference').map((item) => t(item.text))
+  return {
+    build, all, missing,
+    blocked: blockers.length > 0 || Boolean(activeTask) || isGenerating || checking,
+    /** What the user still has to choose. */
+    needs: [references.length > 0 && t('还需要选择：{list}', { list: references.join(t('、')) }), !poses.length && t('还需要至少一个姿势')].filter((item) => item !== false),
+  }
+}
+
+function StartButton({ burst, start, checking, className }: { burst: ReturnType<typeof useBurst>; start: StartJobs; checking: boolean; className?: string }) {
+  return (
+    <Button className={cn('h-11 font-semibold', className)} disabled={!burst.all.length || burst.blocked} onClick={() => void start('shot', burst.build)}>
+      {checking ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <CameraIcon />}{checking ? t('正在检查 ComfyUI…') : t('开始连拍（{n} 张）', { n: burst.all.length })}
+    </Button>
+  )
+}
+
+/** Keeps start and progress within reach on small screens while the panel itself is out of view. */
+export function BurstBar({ onShowShots, ...props }: Omit<Props, 'startError'> & { onShowShots: () => void }) {
+  const { batch, jobs, generationProgress, resumeBatch } = useStudio()
+  const burst = useBurst(props)
+  const waiting = batch?.status === 'paused' || batch?.status === 'failed'
+  const percent = jobs.length > 0 ? generationProgress?.percent : undefined
+  return (
+    <div className="sticky bottom-[max(0.75rem,env(safe-area-inset-bottom))] z-30 lg:hidden [@media(max-height:30rem)]:static">
+      <div className="flex items-center gap-3 rounded-2xl border border-border/80 bg-card/95 p-2 shadow-lg backdrop-blur-md">
+        {batch ? (
+          <>
+            <div className="min-w-0 flex-1 pl-2 text-sm">
+              <div className="truncate font-medium">
+                {batch.status === 'paused' ? t('批量生成已暂停') : batch.status === 'failed' ? t('第 {n} 张生成失败', { n: batchIndex(batch) + 1 }) : t('正在生成第 {n} 张', { n: batchIndex(batch) + 1 })}
+              </div>
+              <div className="truncate text-xs text-muted-foreground tabular-nums">{t('已保存 {saved} / {total}', { saved: batch.saved, total: batch.total })}{!waiting && percent !== undefined && ` · ${t('当前步骤 {n}%', { n: percent })}`}</div>
+            </div>
+            {waiting && <Button className="min-h-11" onClick={resumeBatch}>{batch.status === 'failed' ? t('重试并继续') : t('继续生成')}</Button>}
+            <Button variant="outline" className="min-h-11" onClick={onShowShots}>{t('查看成片')}</Button>
+          </>
+        ) : (
+          <>
+            {burst.needs.length > 0 && <p className="min-w-0 flex-1 pl-2 text-xs text-muted-foreground">{burst.needs.join(' ')}</p>}
+            <StartButton burst={burst} start={props.start} checking={props.checking} className={burst.needs.length ? 'shrink-0' : 'w-full'} />
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function BurstPanel({ set, shots, blockers, start, checking, startError }: Props) {
+  const { batch } = useStudio()
+  const burst = useBurst({ set, shots, blockers, checking })
+  const { build, all, missing } = burst
 
   return (
     <Section title={t('连拍')} desc={t('按选组顺序逐个姿势生成，每完成一张立即保存。')} className="@lg/section:grid-cols-1">
@@ -41,16 +94,13 @@ export function BurstPanel({ set, shots, blockers, start, checking, startError }
               </Select>
             </div>
           )}
-          <Button className="h-11 w-full font-semibold" disabled={!all.length || blockers.length > 0 || Boolean(activeTask) || isGenerating || checking} onClick={() => void start('shot', build)}>
-            {checking ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <CameraIcon />}{checking ? t('正在检查 ComfyUI…') : t('开始连拍（{n} 张）', { n: all.length })}
-          </Button>
+          <StartButton burst={burst} start={start} checking={checking} className="w-full" />
           {missing.length > 0 && missing.length < all.length && (
-            <Button variant="outline" className="w-full" disabled={blockers.length > 0 || Boolean(activeTask) || isGenerating || checking} onClick={() => void start('shot', (config) => build(config, true))}>
+            <Button variant="outline" className="w-full" disabled={burst.blocked} onClick={() => void start('shot', (config) => build(config, true))}>
               {t('只拍缺少的（{n} 张）', { n: missing.length })}
             </Button>
           )}
-          {missingReferences.length > 0 && <p className="text-xs text-muted-foreground">{t('还需要选择：{list}', { list: missingReferences.join(t('、')) })}</p>}
-          {!poses.length && <p className="text-xs text-muted-foreground">{t('还需要至少一个姿势')}</p>}
+          {burst.needs.map((text) => <p key={text} className="text-xs text-muted-foreground">{text}</p>)}
           {blockers.filter((item) => item.kind === 'message').map((item) => <p key={item.text} className="text-xs text-destructive">{t(item.text)}</p>)}
         </>
       )}

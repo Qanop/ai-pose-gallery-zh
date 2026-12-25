@@ -9,6 +9,7 @@ interface ImageViewerProps extends ZoomViewportProps {
   open: boolean
   onOpenChange: (open: boolean) => void
   title?: string
+  subtitle?: string
   children?: ReactNode
   /** Extra buttons in the title bar. */
   actions?: ReactNode
@@ -17,7 +18,7 @@ interface ImageViewerProps extends ZoomViewportProps {
   onNext?: () => void
 }
 
-export function ImageViewer({ open, onOpenChange, title, actions, onPrevious, onNext, ...viewportProps }: ImageViewerProps) {
+export function ImageViewer({ open, onOpenChange, title, subtitle, actions, onPrevious, onNext, ...viewportProps }: ImageViewerProps) {
   title ??= t('图片大图预览')
   const returnFocus = useRef<HTMLElement | null>(null)
   return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -34,7 +35,10 @@ export function ImageViewer({ open, onOpenChange, title, actions, onPrevious, on
         onEscapeKeyDown={(event) => { event.preventDefault(); event.stopPropagation(); onOpenChange(false) }}
         className="fixed top-1/2 left-1/2 z-[101] flex h-[92dvh] w-[96vw] max-w-6xl -translate-x-1/2 -translate-y-1/2 flex-col gap-3 rounded-xl bg-background p-3 text-foreground shadow-xl outline-none sm:p-4">
         <div className="flex shrink-0 flex-wrap items-center gap-2">
-          <DialogPrimitive.Title className="mr-auto text-lg font-semibold">{title}</DialogPrimitive.Title>
+          <div className="mr-auto min-w-0">
+            <DialogPrimitive.Title className="text-lg font-semibold">{title}</DialogPrimitive.Title>
+            {subtitle && <p className="text-sm text-muted-foreground">{subtitle}</p>}
+          </div>
           {actions}
           {viewportProps.imageUrl && !viewportProps.children && <Button asChild variant="outline" className="min-h-11"><a href={viewportProps.imageUrl} download="image.png"><DownloadIcon className="size-4" />{t('下载原图')}</a></Button>}
           <DialogPrimitive.Close asChild><Button variant="ghost" className="min-h-11 min-w-11" aria-label={t('关闭图片预览')}><XIcon className="size-4" /></Button></DialogPrimitive.Close>

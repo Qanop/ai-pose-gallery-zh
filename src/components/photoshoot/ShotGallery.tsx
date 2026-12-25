@@ -1,14 +1,14 @@
 import { DownloadIcon, LoaderCircleIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react'
-import { Fragment, useState } from 'react'
+import { Fragment, useEffect, useRef, useState } from 'react'
 import { Section } from '@/components/common/FormSection'
 import { ImageViewer } from '@/components/common/ImageViewer'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { poseName, t } from '@/i18n'
-import type { PoseSet, Shot } from '@/lib/photoshoot'
+import { characterName, costumeName, getLang, poseName, t } from '@/i18n'
+import { markSeen, type PoseSet, type Shot } from '@/lib/photoshoot'
 import { poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
-import { deleteShot, useShotImage } from '@/store/photoshootStore'
+import { deleteShot, updatePhotoshoot, useShotImage } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { PoseItem } from '@/types/gallery'
 import { FixShotDialog } from './FixShotDialog'
@@ -20,12 +20,35 @@ interface Props {
   shots: Shot[]
   canShoot: boolean
   start: StartJobs
+  /** Goes up when a burst was started, to bring its loading tiles into view. */
+  follow: number
 }
 
-export function ShotGallery({ set, shots, canShoot, start }: Props) {
+const lookName = ({ look }: Shot) => look && (look.kind === 'costume' ? costumeName({ id: look.id, 服装名称: look.name }) : characterName({ id: look.id, 姓名: look.name }))
+
+function shotTime({ createdAt }: Shot): string {
+  const date = new Date(createdAt)
+  const today = date.toDateString() === new Date().toDateString()
+  return date.toLocaleString(getLang(), { ...(today ? {} : { month: 'short', day: 'numeric' }), hour: '2-digit', minute: '2-digit' })
+}
+
+/** Scrolls only when the tile is not fully visible already. */
+function showTile(root: HTMLElement | null, poseId?: string) {
+  const tile = root?.querySelector<HTMLElement>(poseId ? `[data-pending="${CSS.escape(poseId)}"]` : '[data-pending]')
+  if (!tile) return
+  const { top, bottom } = tile.getBoundingClientRect()
+  if (top >= 64 && bottom <= window.innerHeight - 80) return
+  tile.scrollIntoView({ block: 'center', behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
+}
+
+export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
   const { statesOf } = useQueue()
   const [fixing, setFixing] = useState<Shot | null>(null)
   const [viewingId, setViewingId] = useState('')
+  const [fixed, setFixed] = useState({ poseId: '', count: 0 })
+  const root = useRef<HTMLDivElement>(null)
+  useEffect(() => { if (follow) showTile(root.current) }, [follow])
+  useEffect(() => { if (fixed.count) showTile(root.current, fixed.poseId) }, [fixed])
   const fixingPose = set.poses.find((pose) => pose.id === fixing?.poseId)
   const queued = set.poses.map((pose) => ({ pose, states: statesOf((target) => target.kind === 'shot' && target.setId === set.id && target.poseId === pose.id) }))
   if (!shots.length && !queued.some(({ states }) => states.length)) return null
@@ -37,43 +60,52 @@ export function ShotGallery({ set, shots, canShoot, start }: Props) {
   const sorted = [...groups.flatMap((group) => group.shots), ...orphans]
   const nameOf = (shot: Shot) => { const pose = set.poses.find((item) => item.id === shot.poseId); return pose ? poseName(pose) : shot.poseName }
   const fixOf = (shot: Shot) => (canShoot && set.poses.some((pose) => pose.id === shot.poseId) ? () => setFixing(shot) : undefined)
-  const card = (shot: Shot) => <ShotCard key={shot.id} shot={shot} name={nameOf(shot)} onZoom={() => setViewingId(shot.id)} onFix={fixOf(shot)} />
+  const card = (shot: Shot) => <ShotCard key={shot.id} shot={shot} name={nameOf(shot)} onZoom={() => view(shot.id)} onFix={fixOf(shot)} />
   const viewing = sorted.findIndex((shot) => shot.id === viewingId)
-  const step = (by: number) => setViewingId(sorted[(viewing + by + sorted.length) % sorted.length].id)
+  const view = (id: string) => {
+    setViewingId(id)
+    void updatePhotoshoot((state) => markSeen(state, set.id, [id]))
+  }
+  const step = (by: number) => view(sorted[(viewing + by + sorted.length) % sorted.length].id)
 
   return (
-    <Section title={t('写真成片（{n}）', { n: shots.length })} className="grid-cols-2 @lg/section:grid-cols-3 @3xl/section:grid-cols-4">
-      {groups.map(({ pose, states, shots: taken }) => (
-        <Fragment key={pose.id}>
-          {taken.map(card)}
-          {states.map((state, i) => <PendingShot key={`${pose.id}-${taken.length + i}`} pose={pose} state={state} />)}
-        </Fragment>
-      ))}
-      {orphans.map(card)}
-      {viewing >= 0 && !fixing && (
-        <ShotViewer
-          shot={sorted[viewing]}
-          title={`${nameOf(sorted[viewing])} (${viewing + 1}/${sorted.length})`}
-          onStep={sorted.length > 1 ? step : undefined}
-          onFix={fixOf(sorted[viewing])}
-          onClose={() => setViewingId('')}
-        />
-      )}
-      {fixing && fixingPose && (
-        <FixShotDialog
-          key={fixing.id}
-          shot={fixing}
-          set={set}
-          pose={fixingPose}
-          start={start}
-          onClose={(started) => {
-            setFixing(null)
-            // Back to the gallery, where the new image is loading; without a new image, back to the preview.
-            if (started) setViewingId('')
-          }}
-        />
-      )}
-    </Section>
+    <div ref={root} className="min-w-0">
+      <Section title={t('写真成片（{n}）', { n: shots.length })} className="grid-cols-2 @lg/section:grid-cols-3 @3xl/section:grid-cols-4">
+        {groups.map(({ pose, states, shots: taken }) => (
+          <Fragment key={pose.id}>
+            {taken.map(card)}
+            {states.map((state, i) => <PendingShot key={`${pose.id}-${taken.length + i}`} pose={pose} state={state} />)}
+          </Fragment>
+        ))}
+        {orphans.map(card)}
+        {viewing >= 0 && !fixing && (
+          <ShotViewer
+            shot={sorted[viewing]}
+            title={`${nameOf(sorted[viewing])} (${viewing + 1}/${sorted.length})`}
+            onStep={sorted.length > 1 ? step : undefined}
+            onFix={fixOf(sorted[viewing])}
+            onClose={() => setViewingId('')}
+          />
+        )}
+        {fixing && fixingPose && (
+          <FixShotDialog
+            key={fixing.id}
+            shot={fixing}
+            set={set}
+            pose={fixingPose}
+            start={async (kind, build) => {
+              await start(kind, build)
+              setFixed((last) => ({ poseId: fixingPose.id, count: last.count + 1 }))
+            }}
+            onClose={(started) => {
+              setFixing(null)
+              // Back to the gallery, where the new image is loading; without a new image, back to the preview.
+              if (started) setViewingId('')
+            }}
+          />
+        )}
+      </Section>
+    </div>
   )
 }
 
@@ -84,7 +116,7 @@ function PendingShot({ pose, state }: { pose: PoseItem; state: JobState }) {
   const percent = active ? generationProgress?.percent : undefined
   const status = active ? (percent === undefined ? t('生成中…') : t('当前步骤 {n}%', { n: percent })) : state === 'failed' ? t('失败') : t('排队中')
   return (
-    <div className={cn('min-w-0 rounded-2xl bg-background p-2 ring-2', active ? 'ring-primary' : state === 'failed' ? 'ring-destructive' : 'ring-border')}>
+    <div data-pending={pose.id} className={cn('min-w-0 rounded-2xl bg-background p-2 ring-2', active ? 'ring-primary' : state === 'failed' ? 'ring-destructive' : 'ring-border')}>
       <div className="relative aspect-3/4 overflow-hidden rounded-xl bg-muted">
         <img src={referenceImageUrl(poseThumbPath(pose))} alt="" className={cn('h-full w-full object-contain opacity-25', active && 'animate-pulse motion-reduce:animate-none')} />
         <div role="status" className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm font-medium">
@@ -99,14 +131,18 @@ function PendingShot({ pose, state }: { pose: PoseItem; state: JobState }) {
 
 function ShotCard({ shot, name, onZoom, onFix }: { shot: Shot; name: string; onZoom: () => void; onFix?: () => void }) {
   const { url, extension } = useShotImage(shot.id)
+  const look = lookName(shot)
   return (
-    <div className="min-w-0 rounded-2xl bg-background p-2">
+    <div className={cn('relative min-w-0 rounded-2xl bg-background p-2', shot.isNew && 'ring-2 ring-emerald-600')}>
+      {shot.isNew && <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">{t('新成片')}</span>}
       {url ? (
         <button type="button" aria-label={t('放大：{name}', { name })} onClick={onZoom} className="block aspect-3/4 w-full cursor-zoom-in overflow-hidden rounded-xl bg-muted">
           <img src={url} alt={name} className="h-full w-full object-contain" />
         </button>
       ) : <Skeleton className="aspect-3/4 rounded-xl" />}
       <div className="mt-2 truncate text-xs font-medium" title={name}>{name}</div>
+      {look && <div className="mt-0.5 truncate text-xs text-muted-foreground" title={look}>{look}</div>}
+      <time dateTime={new Date(shot.createdAt).toISOString()} className="mt-0.5 block text-xs text-muted-foreground tabular-nums">{shotTime(shot)}</time>
       <div className="mt-1.5 flex gap-1">
         <Button size="sm" variant="outline" className="flex-1" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>
         <Button size="icon-sm" variant="outline" asChild><a href={url || undefined} download={`photoshoot-${shot.id}.${extension}`} aria-label={t('下载')}><DownloadIcon /></a></Button>
@@ -124,6 +160,7 @@ function ShotViewer({ shot, title, onStep, onFix, onClose }: { shot: Shot; title
       open
       imageUrl={url}
       title={title}
+      subtitle={[lookName(shot), shotTime(shot)].filter(Boolean).join(' · ')}
       onOpenChange={(open) => !open && onClose()}
       onPrevious={onStep && (() => onStep(-1))}
       onNext={onStep && (() => onStep(1))}

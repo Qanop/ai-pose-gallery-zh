@@ -1,5 +1,6 @@
 import { PromptEditor } from '@/components/common/PromptEditor'
 import { Section } from '@/components/common/FormSection'
+import { useFold } from '@/components/common/useFold'
 import { t } from '@/i18n'
 import { patchSet, type PoseSet } from '@/lib/photoshoot'
 import { canSplitSteps, promptFamily, promptSteps, shotPromptTemplate } from '@/lib/shotPrompt'
@@ -16,9 +17,12 @@ export function PromptPanel({ set }: { set: PoseSet | null }) {
   const automatic = shotPromptTemplate(recipe, apiConfig, set?.steps)
   const splitting = canSplitSteps(recipe, apiConfig)
   const twoSteps = promptSteps(edited ?? automatic)[1] !== undefined
+  const fold = useFold('burst-prompt', false)
+  const summary = [edited === undefined ? t('自动生成') : t('已手动修改'), splitting && (twoSteps ? t('身体准确（两步）') : t('快速（一步）'))].filter(Boolean).join(' · ')
   return (
     <Section
-      title={t('4. 连拍提示词')}
+      title={t('连拍提示词')}
+      fold={{ ...fold, summary }}
       desc={t('整组共用。{pose} 会换成每个姿势的描述，{scene} 会换成拍摄场景。', { pose: '{pose}', scene: '{scene}' })}
       className="@lg/section:grid-cols-1"
       actions={set && splitting && (
@@ -45,7 +49,7 @@ export function PromptPanel({ set }: { set: PoseSet | null }) {
         family={family}
         value={edited ?? automatic}
         automatic={automatic}
-        label={t('4. 连拍提示词')}
+        label={t('连拍提示词')}
         disabled={!set}
         onChange={(text) => { if (set) void updatePhotoshoot((state) => patchSet(state, set.id, { prompts: { ...state.sets.find((item) => item.id === set.id)?.prompts, [family]: text ?? undefined } })) }}
       />

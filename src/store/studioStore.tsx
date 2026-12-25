@@ -633,6 +633,14 @@ export function StudioProvider({ children }: { children: ReactNode }) {
     return () => { window.removeEventListener('online', resume); document.removeEventListener('visibilitychange', resume) }
   }, [idbHydrated, apiConfig.providers.comfyui.apiKey, apiConfig.providers.pixai.apiKey])
   useEffect(() => () => trackingRef.current?.abort(), [])
+  // The queue lives in memory, so a reload drops the images that were not sent yet. The browser asks first.
+  const queueOpen = batch !== null
+  useEffect(() => {
+    if (!queueOpen) return
+    const ask = (event: BeforeUnloadEvent) => event.preventDefault()
+    window.addEventListener('beforeunload', ask)
+    return () => window.removeEventListener('beforeunload', ask)
+  }, [queueOpen])
   const generateOne = async (overridePrompt: string | undefined, batchSnapshot: Pick<ActiveTask, 'snapshot'>, job?: GenerationJob): Promise<GenerationOutcome | undefined> => {
     if (!idbHydrated || isGeneratingRef.current) return
     if (activeTaskRef.current) { toast.error(t('存在待确认任务，请先恢复或明确放弃记录')); return }

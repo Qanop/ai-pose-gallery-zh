@@ -31,6 +31,16 @@ export interface Shot {
   prompt: string
   /** Which image order the prompt was written for. */
   family?: PromptFamily
+  look?: ShotLook
+  /** Not opened yet; also ends when the next images are started. */
+  isNew?: boolean
+}
+
+/** The outfit or character card a shot was made with. The name is kept, because the item can be deleted later. */
+export interface ShotLook {
+  kind: 'costume' | 'character'
+  id: string
+  name: string
 }
 
 export interface PhotoshootState {
@@ -63,7 +73,7 @@ export type PosePhoto = SourcePhoto
 
 /** Where a finished image goes. Stored with the active task, so a resumed task still finds its place. */
 export type JobTarget =
-  | { kind: 'shot'; setId: string; poseId: string; family?: PromptFamily; prompt?: string }
+  | { kind: 'shot'; setId: string; poseId: string; family?: PromptFamily; prompt?: string; look?: ShotLook }
   | { kind: 'proposal'; photoId: string }
   | { kind: 'outfit'; photoId: string }
   | { kind: 'depth'; setId: string; poseId: string }
@@ -170,10 +180,23 @@ export function burstBlockers(recipe: RecipeState, config: ApiConfig): BurstBloc
 }
 
 /** `prompt` replaces the group's prompt for this shot only. */
+function shotLook(recipe: RecipeState): ShotLook | undefined {
+  const { character, costume } = effectiveRecipe(recipe)
+  if (character) return { kind: 'character', id: character.id, name: character.姓名 }
+  return costume ? { kind: 'costume', id: costume.id, name: costume.服装名称 } : undefined
+}
+
+/** `ids` limits it to some shots of the group. Returns the same state when nothing changes, so nothing is saved. */
+export function markSeen(state: PhotoshootState, setId: string, ids?: string[]): PhotoshootState {
+  const applies = (shot: Shot) => shot.isNew && shot.setId === setId && (!ids || ids.includes(shot.id))
+  return state.shots.some(applies) ? { ...state, shots: state.shots.map((shot) => (applies(shot) ? { ...shot, isNew: undefined } : shot)) } : state
+}
+
 export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem, prompt?: string): GenerationJob {
   const family = promptFamily(config)
   // An own prompt may contain slots too, for example when it was copied from the group.
   const full = prompt === undefined ? groupShotPrompt(recipe, config, set, pose) : fillShotPrompt(prompt, pose, set.scene, family)
+  const look = shotLook(recipe)
   const [first, dressing] = family === 'flux' && canSplitSteps(recipe, config) ? promptSteps(full) : [full, undefined]
   return {
     label: pose.姿势名称,
@@ -181,7 +204,7 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
     prompt: first,
     config: poseFirstConfig(config, dressing),
     // The shot keeps both steps, so Fix can edit them.
-    target: { kind: 'shot', setId: set.id, poseId: pose.id, family, ...(dressing ? { prompt: full } : {}) },
+    target: { kind: 'shot', setId: set.id, poseId: pose.id, family, ...(look && { look }), ...(dressing ? { prompt: full } : {}) },
   }
 }
 
