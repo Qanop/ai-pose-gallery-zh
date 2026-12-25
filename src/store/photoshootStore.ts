@@ -6,6 +6,7 @@ import {
   removePose, removeSet, type SceneItem, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
 } from '@/lib/photoshoot'
 import type { ScenePhoto } from '@/lib/sceneExtract'
+import { addAngleOption, type Angle, anglePoseId, type MyPose, replacePoseImage } from '@/lib/poseAngles'
 import { zipFiles } from '@/lib/zip'
 import type { OutfitPhoto } from '@/lib/outfitExtract'
 import { loadImage } from '@/services/aiShared'
@@ -20,6 +21,7 @@ const outfitPhotos = createPersistedStore<OutfitPhoto[]>('pose_atlas_outfit_phot
 const myOutfits = createPersistedStore<CostumeItem[]>('pose_atlas_my_outfits_v1', [])
 const scenePhotos = createPersistedStore<ScenePhoto[]>('pose_atlas_scene_photos_v1', [])
 const myScenes = createPersistedStore<SceneItem[]>('pose_atlas_my_scenes_v1', [])
+const myPoses = createPersistedStore<MyPose[]>('pose_atlas_my_poses_v1', [])
 /** Edited extraction prompts, keyed by kind and prompt family. Missing means the automatic one. */
 const extractPrompts = createPersistedStore<Record<string, string | undefined>>('pose_atlas_extract_prompts_v1', {})
 
@@ -29,6 +31,7 @@ export const useOutfitPhotos = outfitPhotos.use
 export const useMyOutfits = myOutfits.use
 export const useScenePhotos = scenePhotos.use
 export const useMyScenes = myScenes.use
+export const useMyPoses = myPoses.use
 export const useExtractPrompts = extractPrompts.use
 
 const reportFailure = () => { toast.error(t('写真会话保存失败，请检查浏览器存储空间')) }
@@ -45,6 +48,16 @@ export const updateOutfitPhotos = (change: (state: OutfitPhoto[]) => OutfitPhoto
 export const updateMyOutfits = (change: (state: CostumeItem[]) => CostumeItem[]) => myOutfits.update(change).catch(reportFailure)
 export const updateScenePhotos = (change: (state: ScenePhoto[]) => ScenePhoto[]) => scenePhotos.update(change).catch(reportFailure)
 export const updateMyScenes = (change: (state: SceneItem[]) => SceneItem[]) => myScenes.update(change).catch(reportFailure)
+export const updateMyPoses = (change: (state: MyPose[]) => MyPose[]) => myPoses.update(change).catch(reportFailure)
+
+/** Use another image for an angle, here and in every group that has it. */
+export async function chooseAngle(pose: MyPose, angle: Angle, optionId: string) {
+  const option = pose.angles[angle]?.options.find((item) => item.id === optionId)
+  if (!option) return
+  await updateMyPoses((list) => list.map((item) => (item.id === pose.id && item.angles[angle] ? { ...item, angles: { ...item.angles, [angle]: { ...item.angles[angle], chosen: optionId } } } : item)))
+  await updatePhotoshoot((state) => replacePoseImage(state, anglePoseId(pose, angle), option.url))
+}
+
 /** Groups keep a copy of their scene, so a new name or description goes there too. */
 export async function editScene(id: string, change: Partial<Pick<SceneItem, 'name' | 'words'>>) {
   await updateMyScenes((list) => list.map((scene) => (scene.id === id ? { ...scene, ...change } : scene)))
@@ -95,6 +108,11 @@ export async function deliverJobResult(target: JobTarget, result: { imageUrl: st
     const proposal = { id: crypto.randomUUID(), url: await referencePng(result.imageUrl) }
     const add = <T extends SourcePhoto>(list: T[]) => list.map((photo) => (photo.id === target.photoId ? { ...photo, proposals: [...photo.proposals, proposal] } : photo))
     await (target.kind === 'proposal' ? photos.update(add) : target.kind === 'outfit' ? outfitPhotos.update(add) : scenePhotos.update(add))
+    return
+  }
+  if (target.kind === 'angle') {
+    const option = { id: crypto.randomUUID(), url: await referencePng(result.imageUrl) }
+    await myPoses.update((list) => list.map((pose) => (pose.id === target.poseId ? addAngleOption(pose, target.angle, option) : pose)))
     return
   }
   if (target.kind === 'depth') {

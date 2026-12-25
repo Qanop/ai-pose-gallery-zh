@@ -12,9 +12,10 @@ import th from '../src/i18n/locales/th'
 import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose } from '../src/lib/poseDescription'
 import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
 import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
+import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAngles, newMyPose, replacePoseImage } from '../src/lib/poseAngles'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
-import { findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
+import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
 import { zipFiles } from '../src/lib/zip'
 import { poseText, shotPromptTemplate } from '../src/lib/shotPrompt'
 import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
@@ -471,4 +472,61 @@ test('scenes are extracted without people, in the shape of the photo, with or wi
   const gemini = sceneJobs(photo, 1, withKey('gemini'))[0]
   assert.equal(gemini.config.geminiParams.aspectRatio, '4:3')
   assert.equal(gemini.recipe.pose?.原图, photo.url)
+})
+
+const seated = () => newMyPose({ id: 'p1', url: 'data:mannequin' }, 'Knee up', 'sitting on the floor', { url: 'data:photo', aspect: 'portrait' })
+
+test('a new pose has the angle of its photo and misses the other four', () => {
+  const pose = seated()
+  assert.deepEqual(missingAngles(pose), ['俯视', '仰视', '侧面', '斜侧'])
+  assert.equal(chosenImage(pose, '正面')?.url, 'data:mannequin')
+  const high = newMyPose({ id: 'p2', url: 'u' }, '', '', { url: 'p', aspect: 'square', angle: '俯视' })
+  assert.deepEqual(missingAngles(high), ['正面', '仰视', '侧面', '斜侧'])
+  assert.equal(canBend(high), false)
+  assert.equal(canBend(pose), true)
+})
+
+test('turned views come from the photo, low views and every other high view from the bent mannequin', () => {
+  const bent = { 俯视: ['high1', 'high2', 'high3'], 仰视: ['low1', 'low2', 'low3'] }
+  const jobsOf = (angle: '侧面' | '俯视' | '仰视', count = 1, pose = seated()) => angleJobs(pose, angle, count, fluxConfig, bent)
+  const [side] = jobsOf('侧面')
+  assert.equal(side.recipe.pose?.原图, 'data:photo')
+  assert.match(side.prompt, /Side view/)
+  assert.match(side.prompt, /About the pose: sitting on the floor\./)
+  assert.deepEqual(side.target, { kind: 'angle', poseId: 'p1', angle: '侧面' })
+  const [high] = jobsOf('俯视')
+  assert.equal(high.recipe.pose?.原图, 'high1')
+  assert.match(high.prompt, /Trace image 1[^]*big head and the small feet are right/)
+  const more = jobsOf('俯视', 2, addAngleOption(seated(), '俯视', { id: 'h1', url: 'h1' }))
+  assert.deepEqual(more.map((job) => job.recipe.pose?.原图), ['data:photo', 'high2'])
+  assert.deepEqual(jobsOf('仰视', 4).map((job) => job.recipe.pose?.原图), ['low1', 'low2', 'low3', 'low1'])
+  const gemini = angleJobs(seated(), '俯视', 1, withKey('gemini'), bent)[0]
+  assert.equal(gemini.recipe.pose?.原图, 'data:photo')
+  assert.match(gemini.prompt, /高角度俯视/)
+  for (const job of [side, high, gemini]) assert.doesNotMatch(job.prompt, /\{(view|pose)\}/)
+})
+
+test('the first image of an angle is used until another option is chosen', () => {
+  let pose = addAngleOption(addAngleOption(seated(), '侧面', { id: 's1', url: 'one' }), '侧面', { id: 's2', url: 'two' })
+  assert.equal(chosenImage(pose, '侧面')?.url, 'one')
+  pose = { ...pose, angles: { ...pose.angles, 侧面: { ...pose.angles.侧面!, chosen: 's2' } } }
+  assert.equal(chosenImage(pose, '侧面')?.url, 'two')
+  const items = anglePoses(pose)
+  assert.deepEqual(items.map((item) => [item.id, item.角度]), [['p1', '正面'], ['p1:侧面', '侧面']])
+  assert.match(poseText(items[1], 'flux'), /^sitting on the floor, .*view$/)
+})
+
+test('a replaced angle also changes in the groups and loses its old depth map', () => {
+  const [, side] = anglePoses(addAngleOption(seated(), '侧面', { id: 's1', url: 'one' }))
+  const state = addPoses(group(), 's', [{ ...side, 深度图: 'depth', useDepth: true }])
+  const replaced = replacePoseImage(state, side.id, 'two').sets[0].poses.at(-1)!
+  assert.deepEqual([replaced.原图, replaced.缩略图, replaced.深度图, replaced.useDepth], ['two', 'two', undefined, false])
+  assert.equal(replacePoseImage(state, 'unknown', 'x'), state)
+})
+
+test('the box around a drawing', () => {
+  const pixels = figure()
+  const box = figureBox(pixels)!
+  assert.ok(box.x <= 110 && box.x + box.width >= 190 && box.y + box.height >= 370)
+  assert.equal(figureBox({ data: new Uint8ClampedArray(40 * 40 * 4).fill(255), width: 40, height: 40 }), null)
 })

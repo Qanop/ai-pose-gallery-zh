@@ -4,6 +4,7 @@ import { useState } from 'react'
 import { Field, Section } from '@/components/common/FormSection'
 import { PageHeader } from '@/components/common/PageHeader'
 import { PromptEditor } from '@/components/common/PromptEditor'
+import { useFold } from '@/components/common/useFold'
 import { useImageZoom } from '@/components/common/useImageZoom'
 import { OutfitPanel } from '@/components/extractor/OutfitPanel'
 import { PosePanel } from '@/components/extractor/PosePanel'
@@ -15,6 +16,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { t } from '@/i18n'
 import { outfitTemplate } from '@/lib/outfitExtract'
 import { burstBlockers, mannequinTemplate } from '@/lib/photoshoot'
+import { angleTemplate } from '@/lib/poseAngles'
 import type { PromptKind } from '@/lib/promptImprovements'
 import { sceneTemplate } from '@/lib/sceneExtract'
 import { type PromptFamily, promptFamily } from '@/lib/shotPrompt'
@@ -35,6 +37,7 @@ type Tab = (typeof TABS)[number]['id']
 const promptHelp = (kind: PromptKind) => {
   if (kind === 'pose') return t('用于之后生成的候选。{pose} 会换成描述，{focus} 会换成每张重点核对的部位。', { pose: '{pose}', focus: '{focus}' })
   if (kind === 'outfit') return t('用于之后生成的候选。{outfit} 会换成描述，{style} 会换成所选的服装类型。', { outfit: '{outfit}', style: '{style}' })
+  if (kind === 'angle') return t('用于从照片生成其他角度。{view} 会换成镜头角度，{pose} 会换成描述。使用 FLUX.2 时，仰视与部分俯视由白模重绘，不使用此提示词。', { view: '{view}', pose: '{pose}' })
   return t('用于之后生成的候选。{scene} 会换成描述，{lights} 会换成对灯具的处理方式。', { scene: '{scene}', lights: '{lights}' })
 }
 
@@ -50,6 +53,7 @@ function ExtractorPage() {
   const { state: prompts, loaded } = useExtractPrompts()
   const { start, checking, error } = useStartJobs()
   const zoom = useImageZoom()
+  const angleFold = useFold('angle-prompt', false)
   const [used, setUsed] = useState<{ service: string; family: PromptFamily }>()
 
   if (!hydrated || !loaded) return <Skeleton className="h-[540px] rounded-[22px]" />
@@ -59,20 +63,22 @@ function ExtractorPage() {
   const service = `${apiConfig.activeProvider}:${apiConfig.comfyuiParams.workflowPreset}`
   const family = used?.service === service ? used.family : promptFamily(apiConfig)
   const key = `${kind}:${family}`
+  const angleKey = `angle:${family}`
   const automatic = templateOf(family)
   const template = prompts[key]
   const blockers = burstBlockers(recipe, apiConfig).filter((item) => item.kind === 'key')
   const canGenerate = !checking && !blockers.length && (jobs.length > 0 ? batch?.status !== 'cancelling' : !batch && !activeTask && !isGenerating)
-  const begin: typeof start = async (mode, build) => {
+  const beginWith = (id: PromptKind): typeof start => async (mode, build) => {
     await start(mode, (config) => {
       const actual = promptFamily(config)
       setUsed({ service, family: actual })
-      const own = prompts[`${kind}:${actual}`]
-      if (own) void recordPrompt(`${kind}:${actual}`, own)
+      const own = prompts[`${id}:${actual}`]
+      if (own) void recordPrompt(`${id}:${actual}`, own)
       return build(config)
     })
   }
-  const panel = { canGenerate, templateFor: (config: ApiConfig) => prompts[`${kind}:${promptFamily(config)}`], start: begin, onZoom: zoom.open }
+  const templateOfKind = (id: PromptKind) => (config: ApiConfig) => prompts[`${id}:${promptFamily(config)}`]
+  const panel = { canGenerate, templateFor: templateOfKind(kind), angleTemplateFor: templateOfKind('angle'), start: beginWith(kind), startAngles: beginWith('angle'), onZoom: zoom.open }
 
   return (
     <>
@@ -95,6 +101,11 @@ function ExtractorPage() {
           >
             <PromptEditor key={key} scope={key} kind={kind} family={family} value={template ?? automatic} automatic={automatic} label={t('提取提示词')} rows={9} onChange={(text) => void setExtractPrompt(key, text)} />
           </Section>
+          {tab === 'poses' && (
+            <Section title={t('角度提示词')} desc={promptHelp('angle')} fold={{ ...angleFold, summary: t('用于「我的姿势」的其他角度') }} className="@lg/section:grid-cols-1">
+              <PromptEditor key={angleKey} scope={angleKey} kind="angle" family={family} value={prompts[angleKey] ?? angleTemplate(family)} automatic={angleTemplate(family)} label={t('角度提示词')} rows={9} onChange={(text) => void setExtractPrompt(angleKey, text)} />
+            </Section>
+          )}
         </div>
         <div className="min-w-0 lg:sticky lg:top-16 lg:col-span-4 lg:self-start">
           <Section title={t('生成队列')} desc={t('与连拍共用一个队列，逐张生成。')} className="@lg/section:grid-cols-1">

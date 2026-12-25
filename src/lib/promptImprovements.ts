@@ -1,6 +1,6 @@
 // One-click additions that fix what usually goes wrong. Each one is a plain line, so it can be edited or removed again.
 
-export type PromptKind = 'shot' | 'pose' | 'outfit' | 'scene'
+export type PromptKind = 'shot' | 'pose' | 'outfit' | 'scene' | 'angle'
 
 export interface Improvement {
   /** Source string for the button. */
@@ -25,6 +25,12 @@ export const IMPROVEMENTS: Record<PromptKind, Improvement[]> = {
     { label: '去掉服装与头发', flux: 'Remove every trace of hair, clothes, straps, seams, shoes and jewelry.', default: '• 彻底去掉头发、衣服、肩带、缝线、鞋子与首饰。' },
     { label: '线条更干净', flux: 'Few clean black lines of even width, no sketch lines.', default: '• 线条少而干净，粗细均匀，没有草稿线。' },
     { label: '保持取景', flux: 'The mannequin has the same size and position in the frame as the person in the photo.', default: '• 人体模型在画面中的大小与位置与照片中的人物一致。' },
+  ],
+  angle: [
+    { label: '手脚正确', flux: 'Correct anatomy: one head, two arms, two hands, two legs and two feet, each limb attached to the body once.', default: '• 人体结构正确：一个头、两条手臂、两只手、两条腿、两只脚，每个肢体只出现一次。' },
+    { label: '去掉服装与头发', flux: 'Remove every trace of hair, clothes, straps, seams, shoes and jewelry.', default: '• 彻底去掉头发、衣服、肩带、缝线、鞋子与首饰。' },
+    { label: '双手位置不变', flux: 'Each hand touches the same part of the body as in the photo.', default: '• 每只手接触的身体部位与照片一致。' },
+    { label: '转得更明显', flux: 'The change of the camera is clearly visible, the outline of the body is very different from the photo.', default: '• 镜头角度的变化要明显，身体轮廓与照片明显不同。' },
   ],
   scene: [
     { label: '去掉所有杂物', flux: 'Remove bags, bottles, boxes, cables and other loose things lying around.', default: '• 移除包、瓶子、箱子、线缆等散落的杂物。' },

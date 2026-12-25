@@ -134,7 +134,10 @@ const BODY_POSITIONS: Record<string, string> = {
 }
 
 export function poseText(pose: PoseItem, family: PromptFamily = 'default'): string {
-  if (pose.source === 'custom' || pose.姿势说明?.trim()) return pose.姿势说明?.trim() ?? ''
+  if (pose.source === 'custom' || pose.姿势说明?.trim()) {
+    const angle = pose.source === 'custom' && pose.角度 ? (family === 'flux' ? `${englishTerm(pose.角度).toLowerCase()} view` : pose.角度) : ''
+    return [pose.姿势说明?.trim(), angle].filter(Boolean).join(family === 'flux' ? ', ' : '，')
+  }
   if (family === 'default') return [pose.姿势名称, pose.角度].filter(Boolean).join('，')
   return [BODY_POSITIONS[pose.分类], englishPoseName(pose), pose.角度 && `${englishTerm(pose.角度).toLowerCase()} view`].filter(Boolean).join(', ')
 }

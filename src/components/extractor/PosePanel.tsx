@@ -6,27 +6,34 @@ import { useQueue } from '@/components/photoshoot/useQueue'
 import type { StartJobs } from '@/components/photoshoot/useStartJobs'
 import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { t } from '@/i18n'
+import { ANGLES } from '@/api/gallery'
+import { t, term } from '@/i18n'
 import { activeSet, addPoses, createSet, customPose, depthJob, FIRST_PROPOSALS, type PosePhoto, type Proposal, proposalJobs } from '@/lib/photoshoot'
+import { type Angle, missingAngles, newMyPose } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
-import { updatePhotoshoot, updatePosePhotos, usePhotoshoot, usePosePhotos } from '@/store/photoshootStore'
+import { updateMyPoses, updatePhotoshoot, updatePosePhotos, useMyPoses, usePhotoshoot, usePosePhotos } from '@/store/photoshootStore'
 import type { ApiConfig } from '@/types/gallery'
+import { MyPoses } from './MyPoses'
 import { PhotoDrop } from './PhotoDrop'
 import { PoseDescription } from './PoseDescription'
 import { ProposalCard } from './ProposalCard'
+import { queueAngles } from './queueAngles'
 
 export interface ExtractPanelProps {
   canGenerate: boolean
-  /** Edited prompt; undefined uses the automatic one. */
   /** Own prompt for the model that will really run; it can differ from the one chosen in the studio. */
   templateFor: (config: ApiConfig) => string | undefined
+  angleTemplateFor: (config: ApiConfig) => string | undefined
   start: StartJobs
+  /** Same queue; keeps the angle prompt in its history instead. */
+  startAngles: StartJobs
   onZoom: OpenZoom
 }
 
-export function PosePanel({ canGenerate, templateFor, start, onZoom }: ExtractPanelProps) {
+export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, startAngles, onZoom }: ExtractPanelProps) {
   const { state: photos, loaded } = usePosePhotos()
   const { state } = usePhotoshoot()
+  const { state: myPoses } = useMyPoses()
   const { statesOf } = useQueue()
   const set = activeSet(state)
   const untouched = photos.filter((photo) => !photo.proposals.length)
@@ -50,50 +57,64 @@ export function PosePanel({ canGenerate, templateFor, start, onZoom }: ExtractPa
     void start('pose', (config) => poses.map((pose) => depthJob(setId, pose, photo.aspect, config)))
   }
 
+  const makeAngles = async (photo: PosePhoto, title: string, chosen: Proposal[]) => {
+    const poses = chosen.map((proposal, i) => newMyPose(proposal, i ? `${title} ${i + 1}` : title, photo.hint ?? '', photo))
+    await updateMyPoses((list) => [...poses, ...list])
+    await queueAngles(poses.map((pose) => ({ pose, angles: missingAngles(pose) })), startAngles, angleTemplateFor)
+  }
+
   return (
-    <Section
-      title={t('从照片提取姿势')}
-      desc={t('先用几个词描述姿势，再生成白模候选，选出最接近照片的加入选组，随后自动生成对应深度图。描述会成为姿势名称，并写进连拍提示词。照片会发送给当前的生图服务。')}
-      className="@lg/section:grid-cols-1"
-      actions={
-        <>
-          {untouched.length > 1 && (
-            <Button size="sm" disabled={!canGenerate} onClick={() => void start('pose', (config) => untouched.flatMap((photo) => proposalJobs(photo, FIRST_PROPOSALS, config, 0, templateFor(config))))}>
-              <SparklesIcon />{t('全部生成（{n} 次请求）', { n: untouched.length * FIRST_PROPOSALS })}
-            </Button>
-          )}
-          {state.sets.length > 1 && (
-            <Select value={set?.id} onValueChange={(activeId) => void updatePhotoshoot((current) => ({ ...current, activeId }))}>
-              <SelectTrigger size="sm" className="max-w-48 bg-background" aria-label={t('加入哪个选组')}><SelectValue /></SelectTrigger>
-              <SelectContent>{state.sets.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} ({item.poses.length})</SelectItem>)}</SelectContent>
-            </Select>
-          )}
-          <Button size="sm" variant="outline" asChild><Link to="/photoshoot"><CameraIcon />{t('去连拍')}</Link></Button>
-        </>
-      }
-    >
-      <PhotoDrop label={t('点击或拖入姿势照片，可多选')} fallbackName={t('照片姿势')} disabled={!loaded} onAdd={(photo) => updatePosePhotos((list) => [...list, photo])} />
-      {photos.map((photo) => {
-        const title = poseTitle(photo.hint, photo.name)
-        const pending = statesOf((target) => target.kind === 'proposal' && target.photoId === photo.id)
-        return (
-          <ProposalCard
-            key={photo.id}
-            photo={photo}
-            title={title}
-            pending={pending}
-            canGenerate={canGenerate}
-            addedLabel={t('已加入')}
-            addLabel={(n) => t('加入选组并生成深度图（{n}）', { n })}
-            onPropose={(count) => void start('pose', (config) => proposalJobs(photo, count, config, pending.length, templateFor(config)))}
-            onAdd={(chosen) => void addChosen(photo, title, chosen)}
-            onRemove={() => void updatePosePhotos((list) => list.filter((item) => item.id !== photo.id))}
-            onZoom={onZoom}
-          >
-            <PoseDescription name={title} value={photo.hint ?? ''} onChange={(hint) => void patch(photo.id, (item) => ({ ...item, hint }))} />
-          </ProposalCard>
-        )
-      })}
-    </Section>
+    <>
+      <Section
+        title={t('从照片提取姿势')}
+        desc={t('先用几个词描述姿势，再生成白模候选，选出最接近照片的加入选组，随后自动生成对应深度图。描述会成为姿势名称，并写进连拍提示词。照片会发送给当前的生图服务。')}
+        className="@lg/section:grid-cols-1"
+        actions={
+          <>
+            {untouched.length > 1 && (
+              <Button size="sm" disabled={!canGenerate} onClick={() => void start('pose', (config) => untouched.flatMap((photo) => proposalJobs(photo, FIRST_PROPOSALS, config, 0, templateFor(config))))}>
+                <SparklesIcon />{t('全部生成（{n} 次请求）', { n: untouched.length * FIRST_PROPOSALS })}
+              </Button>
+            )}
+            {state.sets.length > 1 && (
+              <Select value={set?.id} onValueChange={(activeId) => void updatePhotoshoot((current) => ({ ...current, activeId }))}>
+                <SelectTrigger size="sm" className="max-w-48 bg-background" aria-label={t('加入哪个选组')}><SelectValue /></SelectTrigger>
+                <SelectContent>{state.sets.map((item) => <SelectItem key={item.id} value={item.id}>{item.name} ({item.poses.length})</SelectItem>)}</SelectContent>
+              </Select>
+            )}
+            <Button size="sm" variant="outline" asChild><Link to="/photoshoot"><CameraIcon />{t('去连拍')}</Link></Button>
+          </>
+        }
+      >
+        <PhotoDrop label={t('点击或拖入姿势照片，可多选')} fallbackName={t('照片姿势')} disabled={!loaded} onAdd={(photo) => updatePosePhotos((list) => [...list, photo])} />
+        {photos.map((photo) => {
+          const title = poseTitle(photo.hint, photo.name)
+          const pending = statesOf((target) => target.kind === 'proposal' && target.photoId === photo.id)
+          return (
+            <ProposalCard
+              key={photo.id}
+              photo={photo}
+              title={title}
+              pending={pending}
+              canGenerate={canGenerate}
+              addedLabel={t('已加入')}
+              addLabel={(n) => t('加入选组并生成深度图（{n}）', { n })}
+              onPropose={(count) => void start('pose', (config) => proposalJobs(photo, count, config, pending.length, templateFor(config)))}
+              onAdd={(chosen) => void addChosen(photo, title, chosen)}
+              extra={{ label: (n) => (n ? t('生成 5 个角度（{n} 次请求）', { n: n * (ANGLES.length - 1) }) : t('生成 5 个角度')), missing: photo.hint?.trim() ? undefined : t('请先描述姿势（至少选择身体姿势），否则转动角度时人物会站起来。'), done: (proposal) => myPoses.some((pose) => pose.id === proposal.id), onClick: (chosen) => void makeAngles(photo, title, chosen) }}
+              onRemove={() => void updatePosePhotos((list) => list.filter((item) => item.id !== photo.id))}
+              onZoom={onZoom}
+            >
+              <PoseDescription name={title} value={photo.hint ?? ''} onChange={(hint) => void patch(photo.id, (item) => ({ ...item, hint }))} />
+              <Select value={photo.angle ?? ANGLES[0]} onValueChange={(angle) => void patch(photo.id, (item) => ({ ...item, angle: angle as Angle }))}>
+                <SelectTrigger size="sm" className="w-full min-w-0" aria-label={t('照片的镜头角度')}><SelectValue /></SelectTrigger>
+                <SelectContent>{ANGLES.map((angle) => <SelectItem key={angle} value={angle}>{t('照片角度：{angle}', { angle: term(angle) })}</SelectItem>)}</SelectContent>
+              </Select>
+            </ProposalCard>
+          )
+        })}
+      </Section>
+      <MyPoses canGenerate={canGenerate} angleTemplateFor={angleTemplateFor} startAngles={startAngles} onZoom={onZoom} />
+    </>
   )
 }

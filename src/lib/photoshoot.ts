@@ -1,5 +1,6 @@
 // Pure photoshoot logic: pose groups, burst jobs and photo-to-mannequin proposals. No network, no storage.
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
+import type { Angle } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
 import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
@@ -87,7 +88,10 @@ export interface SourcePhoto {
   proposals: Proposal[]
 }
 
-export type PosePhoto = SourcePhoto
+export interface PosePhoto extends SourcePhoto {
+  /** Where the camera stood; front when missing. */
+  angle?: Angle
+}
 
 /** Where a finished image goes. Stored with the active task, so a resumed task still finds its place. */
 export type JobTarget =
@@ -95,6 +99,7 @@ export type JobTarget =
   | { kind: 'proposal'; photoId: string }
   | { kind: 'outfit'; photoId: string }
   | { kind: 'scene'; photoId: string }
+  | { kind: 'angle'; poseId: string; angle: Angle }
   | { kind: 'depth'; setId: string; poseId: string }
 
 export interface GenerationJob {

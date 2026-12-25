@@ -261,3 +261,15 @@ export function headScale({ 角度: angle, 分类: position }: Pick<PoseItem, '�
   if (angle === '仰视') return 0.92
   return position.startsWith('站') || position.startsWith('立位') ? 0.85 : 0.8
 }
+
+/** The rectangle around everything that is drawn. */
+export function figureBox({ data, width, height }: Pixels): { x: number; y: number; width: number; height: number } | null {
+  let left = width, right = -1, top = height, bottom = -1
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 1] > 170) continue
+      left = Math.min(left, x); right = Math.max(right, x); top = Math.min(top, y); bottom = y
+    }
+  }
+  return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
+}

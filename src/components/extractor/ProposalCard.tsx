@@ -1,4 +1,4 @@
-import { CheckIcon, LoaderCircleIcon, PlusIcon, SparklesIcon, Trash2Icon, ZoomInIcon } from 'lucide-react'
+import { CheckIcon, LoaderCircleIcon, PlusIcon, RotateCwIcon, SparklesIcon, Trash2Icon, ZoomInIcon } from 'lucide-react'
 import { type ReactNode, useState } from 'react'
 import type { OpenZoom } from '@/components/common/useImageZoom'
 import type { JobState } from '@/components/photoshoot/useQueue'
@@ -21,16 +21,19 @@ interface Props {
   addLabel: (count: number) => string
   onPropose: (count: number) => void
   onAdd: (chosen: Proposal[]) => void
+  /** A second thing to do with the selection; proposals that were added already can still be selected for it. */
+  extra?: { label: (count: number) => string; done: (proposal: Proposal) => boolean; /** Why it cannot be used yet. */ missing?: string; onClick: (chosen: Proposal[]) => void }
   onRemove: () => void
   onZoom: OpenZoom
 }
 
 /** One uploaded picture next to its proposals. */
-export function ProposalCard({ photo, wide, title, pending, canGenerate, children, addedLabel, addLabel, onPropose, onAdd, onRemove, onZoom }: Props) {
+export function ProposalCard({ photo, wide, title, pending, canGenerate, children, addedLabel, addLabel, onPropose, onAdd, extra, onRemove, onZoom }: Props) {
   const [selected, setSelected] = useState<string[]>([])
   const { proposals } = photo
   const tile = wide ? 'aspect-4/3' : 'aspect-3/4'
   const chosen = proposals.filter((proposal) => selected.includes(proposal.id) && !proposal.added)
+  const forExtra = extra ? proposals.filter((proposal) => selected.includes(proposal.id) && !extra.done(proposal)) : []
   // The source comes first, so the arrows compare it with every proposal.
   const zoom = (url: string) => onZoom(url, [photo.url, ...proposals.map((proposal) => proposal.url)])
 
@@ -65,12 +68,12 @@ export function ProposalCard({ photo, wide, title, pending, canGenerate, childre
             {proposals.map((proposal, i) => {
               const isSelected = proposal.added || selected.includes(proposal.id)
               return (
-                <div key={proposal.id} className={cn('relative overflow-hidden rounded-xl bg-white ring-2 transition', proposal.added ? 'ring-emerald-600' : isSelected ? 'ring-primary' : 'ring-border')}>
+                <div key={proposal.id} className={cn('relative overflow-hidden rounded-xl bg-white ring-2 transition', selected.includes(proposal.id) ? 'ring-primary' : proposal.added ? 'ring-emerald-600' : 'ring-border')}>
                   <button
                     type="button"
                     aria-pressed={isSelected}
                     aria-label={t('选择候选 {n}', { n: i + 1 })}
-                    disabled={proposal.added}
+                    disabled={proposal.added && (!extra || extra.done(proposal))}
                     onClick={() => setSelected((ids) => (ids.includes(proposal.id) ? ids.filter((id) => id !== proposal.id) : [...ids, proposal.id]))}
                     className={cn('block w-full', tile)}
                   >
@@ -92,9 +95,13 @@ export function ProposalCard({ photo, wide, title, pending, canGenerate, childre
           <p className="flex min-h-32 items-center justify-center rounded-xl bg-muted px-4 text-center text-sm text-muted-foreground">{t('还没有候选。生成后在这里对照照片挑选。')}</p>
         )}
         {proposals.length > 0 && (
-          <Button disabled={!chosen.length} onClick={() => { onAdd(chosen); setSelected([]) }}>
-            <CheckIcon />{chosen.length ? addLabel(chosen.length) : t('选出最接近照片的候选')}
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button disabled={!chosen.length} onClick={() => { onAdd(chosen); setSelected([]) }}>
+              <CheckIcon />{chosen.length ? addLabel(chosen.length) : t('选出最接近照片的候选')}
+            </Button>
+            {extra && <Button variant="outline" disabled={!forExtra.length || !canGenerate || Boolean(extra.missing)} onClick={() => { extra.onClick(forExtra); setSelected([]) }}><RotateCwIcon />{extra.label(forExtra.length)}</Button>}
+            {extra?.missing && forExtra.length > 0 && <p className="w-full text-xs text-amber-700 dark:text-amber-400">{extra.missing}</p>}
+          </div>
         )}
       </div>
     </div>

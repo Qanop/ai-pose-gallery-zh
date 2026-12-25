@@ -1,6 +1,6 @@
 // The pose image of a shot, redrawn with the proportions of an adult of about 160-175 cm.
 import { LIBRARY_HEADS } from '@/lib/poseHeads'
-import { findHead, type HeadOval, headScale, neckPoint, type Pixels, shrinkHead, SLIM } from '@/lib/poseProportions'
+import { figureBox, findHead, type HeadOval, headScale, neckPoint, type Pixels, shrinkHead, SLIM } from '@/lib/poseProportions'
 import { poseImagePath } from '@/lib/recipeImages'
 import { loadImage } from '@/services/aiShared'
 import type { PoseItem } from '@/types/gallery'
@@ -57,4 +57,34 @@ export async function adultPoseImage(pose: PoseItem): Promise<string> {
   slim.fillRect(0, 0, width, height)
   slim.drawImage(context.canvas, (width - width / SLIM) / 2, 0, width / SLIM, height)
   return slim.canvas.toDataURL('image/png')
+}
+
+/**
+ * The drawing as a camera from above or below would see it: near parts get bigger, far parts smaller. Rough on
+ * purpose, the image model redraws it.
+ */
+export async function bendPose(url: string, camera: 'high' | 'low', strength = 1): Promise<string> {
+  const image = await loadImage(url)
+  const fit = Math.min(1, MAX_SIDE / Math.max(image.width, image.height))
+  const width = Math.round(image.width * fit), height = Math.round(image.height * fit)
+  const source = draw(image, width, height)
+  const box = figureBox(pixelsOf(source))
+  if (!box) return url
+  const [near, far] = [1 + 0.33 * strength, 1 - 0.39 * strength]
+  const [top, bottom] = camera === 'high' ? [near, far] : [far, near]
+  const scaleAt = (part: number) => top + (bottom - top) * part
+  // Rows get as much higher as they get wider.
+  const bentHeight = box.height * ((top + bottom) / 2)
+  const zoom = Math.min((width * 0.92) / (box.width * Math.max(top, bottom)), (height * 0.92) / bentHeight)
+  const target = draw(source.canvas, width, height)
+  target.fillRect(0, 0, width, height)
+  target.imageSmoothingQuality = 'high'
+  let y = (height - bentHeight * zoom) / 2
+  for (let row = 0; row < box.height; row++) {
+    const scale = scaleAt((row + 0.5) / box.height) * zoom
+    // Half a pixel more hides the seams between the rows.
+    target.drawImage(source.canvas, box.x, box.y + row, box.width, 1, (width - box.width * scale) / 2, y, box.width * scale, scale + 0.5)
+    y += scale
+  }
+  return target.canvas.toDataURL('image/png')
 }
