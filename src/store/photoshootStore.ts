@@ -55,7 +55,7 @@ export async function chooseAngle(pose: MyPose, angle: Angle, optionId: string) 
   const option = pose.angles[angle]?.options.find((item) => item.id === optionId)
   if (!option) return
   await updateMyPoses((list) => list.map((item) => (item.id === pose.id && item.angles[angle] ? { ...item, angles: { ...item.angles, [angle]: { ...item.angles[angle], chosen: optionId } } } : item)))
-  await updatePhotoshoot((state) => replacePoseImage(state, anglePoseId(pose, angle), option.url))
+  await updatePhotoshoot((state) => replacePoseImage(state, anglePoseId(pose, angle), option.url, option.depth))
 }
 
 /** Groups keep a copy of their scene, so a new name or description goes there too. */

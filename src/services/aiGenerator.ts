@@ -429,7 +429,7 @@ function formatExecutionError(messages: any[], wf: ComfyWorkflow): { text: strin
   return { oom: false, text: `[ComfyUI] 工作流执行出错：${JSON.stringify(messages || '').slice(0, 300)}` }
 }
 
-function blobToDataUrl(blob: Blob): Promise<string> {
+export function blobToDataUrl(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error('读取生成结果失败'))
@@ -438,7 +438,7 @@ function blobToDataUrl(blob: Blob): Promise<string> {
   })
 }
 
-async function uploadImageToComfy(
+export async function uploadImageToComfy(
   baseUrl: string,
   src: string,
   filenamePrefix: string,

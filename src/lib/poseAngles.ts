@@ -113,7 +113,7 @@ export const chosenImage = (pose: MyPose, angle: Angle) => {
 
 export function newMyPose(proposal: Proposal, name: string, description: string, photo: { url: string; aspect: PhotoAspect; angle?: Angle }): MyPose {
   const own = photo.angle ?? '正面'
-  const image = { id: proposal.id, url: proposal.url }
+  const image = { id: proposal.id, url: proposal.url, depth: proposal.depth }
   return { id: proposal.id, name, description, aspect: photo.aspect, own, photo: photo.url, angles: { [own]: { options: [image], chosen: image.id } } }
 }
 
@@ -135,9 +135,10 @@ export function angleJobs(pose: MyPose, angle: Angle, count: number, config: Api
 
 export const missingAngles = (pose: MyPose) => ANGLES.filter((angle) => !pose.angles[angle]?.options.length)
 
-export function addAngleOption(pose: MyPose, angle: Angle, option: Proposal): MyPose {
+export function addAngleOption(pose: MyPose, angle: Angle, option: Proposal, choose = false): MyPose {
   const slot = pose.angles[angle]
-  return { ...pose, angles: { ...pose.angles, [angle]: slot?.options.length ? { ...slot, options: [...slot.options, option] } : { options: [option], chosen: option.id } } }
+  const options = [...(slot?.options ?? []), option]
+  return { ...pose, angles: { ...pose.angles, [angle]: { options, chosen: choose || !slot?.options.length ? option.id : slot.chosen } } }
 }
 
 /** The angle of the photo keeps the id of its proposal, which may be in a group already. */
@@ -147,15 +148,15 @@ export const anglePoseId = (pose: MyPose, angle: Angle) => (angle === pose.own ?
 export function anglePoses(pose: MyPose, angles: readonly Angle[] = ANGLES): PoseItem[] {
   return angles.flatMap((angle) => {
     const image = chosenImage(pose, angle)
-    return image ? [{ ...customPose(anglePoseId(pose, angle), pose.name, image.url, pose.description), 角度: angle }] : []
+    return image ? [{ ...customPose(anglePoseId(pose, angle), pose.name, image.url, pose.description, image.depth), 角度: angle }] : []
   })
 }
 
-/** Another image for an angle also replaces it in the groups. Its depth map belonged to the old one. */
-export function replacePoseImage(state: PhotoshootState, poseId: string, url: string): PhotoshootState {
+/** Another image for an angle also replaces it in the groups, together with its depth map if there is one. */
+export function replacePoseImage(state: PhotoshootState, poseId: string, url: string, depth?: string): PhotoshootState {
   if (!state.sets.some((set) => set.poses.some((pose) => pose.id === poseId))) return state
   return {
     ...state,
-    sets: state.sets.map((set) => ({ ...set, poses: set.poses.map((pose) => (pose.id === poseId ? { ...pose, 原图: url, 缩略图: url, 深度图: undefined, useDepth: false } : pose)) })),
+    sets: state.sets.map((set) => ({ ...set, poses: set.poses.map((pose) => (pose.id === poseId ? { ...pose, 原图: url, 缩略图: url, 深度图: depth, fromBody: depth !== undefined, useDepth: Boolean(depth && pose.useDepth) } : pose)) })),
   }
 }

@@ -994,6 +994,7 @@ const dict: Record<string, string> = {
   "年轻（约 20 岁）": "Young (about 20)",
   "年长（约 50 岁）": "Older (about 50)",
   "连拍提示词已手动修改，年龄设置不会生效。点提示词的「重置」即可恢复。": "You edited the burst prompt, so the age setting has no effect. Reset the prompt to use it again.",
+  "没有画出 3D 人体：{reason}": "Could not draw the 3D body: {reason}",
   "3. 场景（可选）": "3. Scene (optional)",
   "整组都在这里拍摄。不选时使用纯净的浅灰棚拍背景。": "The whole group is shot here. Without a scene it is a plain light gray studio.",
   "默认棚拍背景": "Plain studio (default)",

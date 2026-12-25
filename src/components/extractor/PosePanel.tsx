@@ -12,11 +12,13 @@ import { activeSet, addPoses, createSet, customPose, depthJob, FIRST_PROPOSALS, 
 import { type Angle, missingAngles, newMyPose } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { updateMyPoses, updatePhotoshoot, updatePosePhotos, useMyPoses, usePhotoshoot, usePosePhotos } from '@/store/photoshootStore'
+import { useStudio } from '@/store/studioStore'
 import type { ApiConfig } from '@/types/gallery'
 import { MyPoses } from './MyPoses'
 import { PhotoDrop } from './PhotoDrop'
 import { PoseDescription } from './PoseDescription'
 import { ProposalCard } from './ProposalCard'
+import { drawAngles, drawPhotoPose, useBodyModel, useBodyWork } from './bodyAngles'
 import { queueAngles } from './queueAngles'
 
 export interface ExtractPanelProps {
@@ -35,6 +37,9 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
   const { state } = usePhotoshoot()
   const { state: myPoses } = useMyPoses()
   const { statesOf } = useQueue()
+  const { apiConfig } = useStudio()
+  const inSpace = useBodyModel(apiConfig)
+  const work = useBodyWork()
   const set = activeSet(state)
   const untouched = photos.filter((photo) => !photo.proposals.length)
   const patch = (id: string, change: (photo: PosePhoto) => PosePhoto) => updatePosePhotos((list) => list.map((item) => (item.id === id ? change(item) : item)))
@@ -43,7 +48,7 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
     const earlier = photo.proposals.filter((proposal) => proposal.added).length
     const poses = chosen.map((proposal, i) => {
       const number = earlier + i + 1
-      return customPose(proposal.id, number === 1 ? title : `${title} ${number}`, proposal.url, photo.hint)
+      return customPose(proposal.id, number === 1 ? title : `${title} ${number}`, proposal.url, photo.hint, proposal.depth)
     })
     let setId = ''
     await updatePhotoshoot((current) => {
@@ -53,14 +58,24 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
     })
     const ids = new Set(chosen.map((proposal) => proposal.id))
     await patch(photo.id, (item) => ({ ...item, proposals: item.proposals.map((proposal) => (ids.has(proposal.id) ? { ...proposal, added: true } : proposal)) }))
-    // The mannequin is usable at once; its depth map follows through the queue.
-    void start('pose', (config) => poses.map((pose) => depthJob(setId, pose, photo.aspect, config)))
+    // The mannequin is usable at once; its depth map follows through the queue. A 3D body brings its own.
+    const flat = poses.filter((pose) => !pose.深度图)
+    if (flat.length) void start('pose', (config) => flat.map((pose) => depthJob(setId, pose, photo.aspect, config)))
   }
 
   const makeAngles = async (photo: PosePhoto, title: string, chosen: Proposal[]) => {
     const poses = chosen.map((proposal, i) => newMyPose(proposal, i ? `${title} ${i + 1}` : title, photo.hint ?? '', photo))
     await updateMyPoses((list) => [...poses, ...list])
-    await queueAngles(poses.map((pose) => ({ pose, angles: missingAngles(pose) })), startAngles, angleTemplateFor)
+    if (inSpace) await drawAngles(apiConfig, poses.map((pose) => ({ pose, angles: pose.angles[pose.own]?.options[0].depth ? missingAngles(pose) : [...ANGLES] })))
+    else await queueAngles(poses.map((pose) => ({ pose, angles: missingAngles(pose) })), startAngles, angleTemplateFor)
+  }
+
+  /** The 3D body is the closest to the photo, so it comes first and once; drawings fill up the rest. */
+  const propose = (photo: PosePhoto, count: number, offset: number) => {
+    const body = inSpace && !photo.proposals.some((proposal) => proposal.depth)
+    if (body) void drawPhotoPose(apiConfig, photo)
+    const drawings = count - (body ? 1 : 0)
+    if (drawings > 0) void start('pose', (config) => proposalJobs(photo, drawings, config, offset, templateFor(config)))
   }
 
   return (
@@ -89,7 +104,8 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
         <PhotoDrop label={t('点击或拖入姿势照片，可多选')} fallbackName={t('照片姿势')} disabled={!loaded} onAdd={(photo) => updatePosePhotos((list) => [...list, photo])} />
         {photos.map((photo) => {
           const title = poseTitle(photo.hint, photo.name)
-          const pending = statesOf((target) => target.kind === 'proposal' && target.photoId === photo.id)
+          const drawings = statesOf((target) => target.kind === 'proposal' && target.photoId === photo.id)
+          const pending = [...Array.from({ length: work[photo.id] ?? 0 }, () => 'active' as const), ...drawings]
           return (
             <ProposalCard
               key={photo.id}
@@ -99,9 +115,9 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
               canGenerate={canGenerate}
               addedLabel={t('已加入')}
               addLabel={(n) => t('加入选组并生成深度图（{n}）', { n })}
-              onPropose={(count) => void start('pose', (config) => proposalJobs(photo, count, config, pending.length, templateFor(config)))}
+              onPropose={(count) => propose(photo, count, drawings.length)}
               onAdd={(chosen) => void addChosen(photo, title, chosen)}
-              extra={{ label: (n) => (n ? t('生成 5 个角度（{n} 次请求）', { n: n * (ANGLES.length - 1) }) : t('生成 5 个角度')), missing: photo.hint?.trim() ? undefined : t('请先描述姿势（至少选择身体姿势），否则转动角度时人物会站起来。'), done: (proposal) => myPoses.some((pose) => pose.id === proposal.id), onClick: (chosen) => void makeAngles(photo, title, chosen) }}
+              extra={{ label: (n) => (n && !inSpace ? t('生成 5 个角度（{n} 次请求）', { n: n * (ANGLES.length - 1) }) : t('生成 5 个角度')), missing: inSpace || photo.hint?.trim() ? undefined : t('请先描述姿势（至少选择身体姿势），否则转动角度时人物会站起来。'), done: (proposal) => myPoses.some((pose) => pose.id === proposal.id), onClick: (chosen) => void makeAngles(photo, title, chosen) }}
               onRemove={() => void updatePosePhotos((list) => list.filter((item) => item.id !== photo.id))}
               onZoom={onZoom}
             >

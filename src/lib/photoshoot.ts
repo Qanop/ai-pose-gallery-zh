@@ -77,6 +77,8 @@ export interface Proposal {
   url: string
   /** Already added to a pose group, or saved as an outfit. */
   added?: boolean
+  /** The depth map of a pose that was drawn from a 3D body. */
+  depth?: string
 }
 
 /** An uploaded picture and what was extracted from it. */
@@ -272,7 +274,7 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
     label: pose.姿势名称,
     recipe: {
       ...withScene(recipe, config, set),
-      pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' },
+      pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' && !pose.fromBody },
       ...(scene && family === 'flux' && {
         workflowImages: { [SCENE_NODE]: { id: scene.id, name: scene.name, url: scene.url } },
         workflowImagesIdentity: workflowIdentity(ordered.comfyuiParams.workflowJson),
@@ -452,9 +454,9 @@ export function depthJob(setId: string, pose: PoseItem, aspect: PhotoAspect, con
 /** Name and description of a photo pose always change together. */
 export const describePose = (description: string, fallback: string) => ({ 姿势说明: description, 姿势名称: poseTitle(description, fallback) })
 
-export function customPose(id: string, name: string, url: string, description = ''): PoseItem {
+export function customPose(id: string, name: string, url: string, description = '', depth?: string): PoseItem {
   return {
     id, source: 'custom', 体系: CUSTOM_POSE_SYSTEM, 姿势编号: '', 分类: CUSTOM_POSE_SYSTEM, 姿势名称: name, 角度: '',
-    缩略图: url, 原图: url, 检索: name, 姿势说明: description, useDepth: false,
+    缩略图: url, 原图: url, 检索: name, 姿势说明: description, useDepth: false, ...(depth && { 深度图: depth, fromBody: true }),
   }
 }

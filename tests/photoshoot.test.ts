@@ -13,6 +13,7 @@ import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose
 import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
 import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
 import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAngles, newMyPose, replacePoseImage } from '../src/lib/poseAngles'
+import { angleCamera, bodyWorkflow, facing, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
 import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
@@ -550,4 +551,51 @@ test('library portraits are young unless the group asks for an old model; other 
 test('an angle that is called a view is not named twice', () => {
   for (const angle of ['正面', '斜侧', '侧面', '俯视', '仰视']) assert.doesNotMatch(poseText({ ...customPose('p', 'P', 'data:,M', 'sitting'), 角度: angle }, 'flux'), /view view/)
   assert.match(poseText({ ...customPose('p', 'P', 'data:,M', 'sitting'), 角度: '斜侧' }, 'flux'), /view$/)
+})
+
+test('a 3D body: the direction of the chest, the floor and the cameras around it', () => {
+  const { width, height } = PROBE
+  const scale = height / (2 * PROBE.distance * Math.tan((PROBE.fov / 2) * Math.PI / 180))
+  // A body that is turned by 30 degrees, drawn as the two probe cameras see it.
+  const yaw = Math.PI / 6
+  const joint = (side: number, y: number) => {
+    const [x, z] = [side * Math.cos(yaw), -side * Math.sin(yaw)]
+    return { front: [width / 2 + x * scale, height / 2 - y * scale] as [number, number], side: [width / 2 - z * scale, height / 2 - y * scale] as [number, number] }
+  }
+  const [shoulderR, shoulderL] = [joint(-0.2, 1.4), joint(0.2, 1.4)]
+  const dots = { front: { shoulderR: shoulderR.front, shoulderL: shoulderL.front }, side: { shoulderR: shoulderR.side, shoulderL: shoulderL.side } }
+  assert.ok(Math.abs(facing(dots.front, dots.side) - 30) < 0.01)
+  const box = { left: width / 2 - 0.3 * scale, right: width / 2 + 0.3 * scale, top: height / 2 - 1.7 * scale, bottom: height / 2 }
+  const body = readBody(0, dots, { front: box, side: box })
+  assert.ok(Math.abs(body.max[1] - 1.7) < 0.01 && Math.abs(body.min[1]) < 0.01)
+
+  const front = angleCamera(body, '正面', 0), side = angleCamera(body, '侧面', 0), other = angleCamera(body, '侧面', 1)
+  assert.ok(Math.abs(Math.atan2(front.eye[0], front.eye[2]) * 180 / Math.PI - 30) < 0.01)
+  // The usual side view has the face on the right; the first option shows the other side.
+  assert.ok(Math.abs(side.eye[0] + other.eye[0]) < 0.01 && Math.abs(side.eye[2] + other.eye[2]) < 0.01)
+  assert.ok(angleCamera(body, '俯视', 0).eye[1] > 2)
+  // A sitting body is so low that the camera would end up under the floor.
+  const low = angleCamera({ ...body, max: [0.3, 0.9, 0.3] }, '仰视', 0)
+  assert.ok(Math.abs(low.eye[1] - 0.08) < 0.001)
+  for (const { axes } of [front, side, low]) {
+    const [x, y, z, w] = quaternion(axes)
+    assert.ok(Math.abs(Math.hypot(x, y, z, w) - 1) < 1e-6)
+    // The quaternion turns the back axis of an unturned camera into the one of this camera.
+    const back = [2 * (x * z + w * y), 2 * (y * z - w * x), 1 - 2 * (x * x + y * y)]
+    back.forEach((value, i) => assert.ok(Math.abs(value - axes[2][i]) < 1e-6))
+  }
+  const workflow = bodyWorkflow('a.png', 0, { view: { camera: front, width: 96, height: 128 }, map: { camera: front, width: 96, height: 128, style: 'depth' } })
+  assert.deepEqual(workflow.view.inputs.images, ['view-render', 0])
+  assert.ok(workflow['view-back'] && !workflow['map-back'])
+})
+
+test('poses from a 3D body bring their depth map and keep their proportions', () => {
+  let my = addAngleOption(seated(), '侧面', { id: 's1', url: 'flat' })
+  my = addAngleOption(my, '侧面', { id: 's2', url: 'body', depth: 'map' }, true)
+  const side = anglePoses(my, ['侧面'])[0]
+  assert.deepEqual([side.原图, side.深度图, side.fromBody], ['body', 'map', true])
+  const set = { ...group().sets[0], poses: [side] }
+  assert.equal(shotJob(recipe, comfyConfig('flux2klein_3img'), set, side).recipe.pose?.adultBody, false)
+  const state = replacePoseImage(addPoses(group(), 's', [{ ...side, useDepth: true }]), side.id, 'two', 'map2').sets[0].poses.at(-1)!
+  assert.deepEqual([state.原图, state.深度图, state.useDepth], ['two', 'map2', true])
 })

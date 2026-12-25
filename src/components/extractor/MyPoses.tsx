@@ -10,7 +10,9 @@ import { activeSet, addPoses, createSet } from '@/lib/photoshoot'
 import { type Angle, anglePoseId, anglePoses, chosenImage, missingAngles, MORE_OPTIONS, type MyPose } from '@/lib/poseAngles'
 import { cn } from '@/lib/utils'
 import { chooseAngle, updateMyPoses, updatePhotoshoot, useMyPoses, usePhotoshoot } from '@/store/photoshootStore'
+import { useStudio } from '@/store/studioStore'
 import type { ExtractPanelProps } from './PosePanel'
+import { angleKey, drawAngles, useBodyModel, useBodyWork } from './bodyAngles'
 import { queueAngles } from './queueAngles'
 
 type Props = Pick<ExtractPanelProps, 'canGenerate' | 'angleTemplateFor' | 'startAngles' | 'onZoom'>
@@ -19,6 +21,10 @@ export function MyPoses({ canGenerate, angleTemplateFor, startAngles, onZoom }: 
   const { state: poses } = useMyPoses()
   const { state } = usePhotoshoot()
   const { statesOf } = useQueue()
+  const { apiConfig } = useStudio()
+  const inSpace = useBodyModel(apiConfig)
+  const work = useBodyWork()
+  const make = (pose: MyPose, angles: Angle[], count = 1) => void (inSpace ? drawAngles(apiConfig, [{ pose, angles }], count) : queueAngles([{ pose, angles }], startAngles, angleTemplateFor, count))
   const set = activeSet(state)
   if (!poses.length) return null
 
@@ -38,7 +44,10 @@ export function MyPoses({ canGenerate, angleTemplateFor, startAngles, onZoom }: 
       className="@lg/section:grid-cols-1"
     >
       {poses.map((pose) => {
-        const pendingOf = (angle: Angle) => statesOf((target) => target.kind === 'angle' && target.poseId === pose.id && target.angle === angle)
+        const pendingOf = (angle: Angle): JobState[] => [
+          ...Array.from({ length: work[angleKey(pose.id, angle)] ?? 0 }, () => 'active' as const),
+          ...statesOf((target) => target.kind === 'angle' && target.poseId === pose.id && target.angle === angle),
+        ]
         const inGroup = (angle: Angle) => Boolean(set?.poses.some((item) => item.id === anglePoseId(pose, angle)))
         const ready = ANGLES.filter((angle) => chosenImage(pose, angle))
         const toAdd = ready.filter((angle) => !inGroup(angle))
@@ -49,7 +58,7 @@ export function MyPoses({ canGenerate, angleTemplateFor, startAngles, onZoom }: 
             <div className="flex flex-wrap items-center gap-2">
               <Input value={pose.name} maxLength={80} className="min-w-40 flex-1" aria-label={t('姿势名称')} onChange={(e) => { const name = e.target.value; void updateMyPoses((list) => list.map((item) => (item.id === pose.id ? { ...item, name } : item))) }} />
               {missing.length > 0 && (
-                <Button size="sm" variant="outline" disabled={!canGenerate} onClick={() => void queueAngles([{ pose, angles: missing }], startAngles, angleTemplateFor)}>
+                <Button size="sm" variant="outline" disabled={!canGenerate} onClick={() => make(pose, missing)}>
                   <SparklesIcon />{t('生成缺少的角度（{n}）', { n: missing.length })}
                 </Button>
               )}
@@ -59,7 +68,7 @@ export function MyPoses({ canGenerate, angleTemplateFor, startAngles, onZoom }: 
               <Button size="icon-sm" variant="ghost" disabled={busy} aria-label={t('删除姿势：{name}', { name: pose.name })} onClick={() => { if (window.confirm(t('从「我的姿势」删除「{name}」及其全部角度？选组中的姿势会保留。', { name: pose.name }))) void updateMyPoses((list) => list.filter((item) => item.id !== pose.id)) }}><Trash2Icon /></Button>
             </div>
             <Input value={pose.description} maxLength={200} className="text-xs" aria-label={t('姿势描述：{name}', { name: pose.name })} placeholder={t('描述姿势，如：盘腿坐在地上')} onChange={(e) => { const description = e.target.value; void updateMyPoses((list) => list.map((item) => (item.id === pose.id ? { ...item, description } : item))) }} />
-            {!pose.description.trim() && <p className="text-xs text-amber-700 dark:text-amber-400">{t('请先描述姿势（至少选择身体姿势），否则转动角度时人物会站起来。')}</p>}
+            {!inSpace && !pose.description.trim() && <p className="text-xs text-amber-700 dark:text-amber-400">{t('请先描述姿势（至少选择身体姿势），否则转动角度时人物会站起来。')}</p>}
             <ul className="grid grid-cols-2 gap-3 @md/section:grid-cols-3 @3xl/section:grid-cols-5">
               {ANGLES.map((angle) => (
                 <AngleTile
@@ -69,7 +78,8 @@ export function MyPoses({ canGenerate, angleTemplateFor, startAngles, onZoom }: 
                   pending={pendingOf(angle)}
                   inGroup={inGroup(angle)}
                   canGenerate={canGenerate}
-                  onMore={(count) => void queueAngles([{ pose, angles: [angle] }], startAngles, angleTemplateFor, count)}
+                  inSpace={inSpace}
+                  onMore={(count) => make(pose, [angle], count)}
                   onAdd={() => void addToGroup(pose, [angle])}
                   onZoom={(url) => onZoom(url, [pose.photo, ...ready.map((item) => chosenImage(pose, item)!.url), ...(pose.angles[angle]?.options ?? []).map((option) => option.url)].filter((item, i, all) => all.indexOf(item) === i))}
                 />
@@ -88,12 +98,14 @@ interface TileProps {
   pending: JobState[]
   inGroup: boolean
   canGenerate: boolean
+  /** Angles come from a 3D body, so the angle of the photo can have other options too. */
+  inSpace: boolean
   onMore: (count: number) => void
   onAdd: () => void
   onZoom: (url: string) => void
 }
 
-function AngleTile({ pose, angle, pending, inGroup, canGenerate, onMore, onAdd, onZoom }: TileProps) {
+function AngleTile({ pose, angle, pending, inGroup, canGenerate, inSpace, onMore, onAdd, onZoom }: TileProps) {
   const options = pose.angles[angle]?.options ?? []
   const image = chosenImage(pose, angle)
   const name = term(angle)
@@ -135,7 +147,7 @@ function AngleTile({ pose, angle, pending, inGroup, canGenerate, onMore, onAdd, 
           ))}
         </div>
       )}
-      {!own && (
+      {(!own || inSpace) && (
         <Button size="sm" variant="outline" className="mt-auto h-auto min-h-9 whitespace-normal text-xs" disabled={!canGenerate || pending.length > 0} onClick={() => onMore(options.length ? MORE_OPTIONS : 1)}>
           {!options.length ? t('生成这个角度') : options.length === 1 ? t('显示另外 {n} 个备选', { n: MORE_OPTIONS }) : t('再来 {n} 个', { n: MORE_OPTIONS })}
         </Button>
