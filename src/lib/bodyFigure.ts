@@ -214,7 +214,7 @@ export function measureFigure(joints: Joints): BodyReading {
 const SOFT = 0.02
 
 /** The figure from this camera. Without a body the pixel is transparent. `depth` is bright where it is near. */
-export function drawFigure(joints: Joints, { eye, axes: [right, up, back], fov }: BodyCamera, width: number, height: number): { figure: Pixels; depth: Pixels } {
+export function drawFigure(joints: Joints, { eye, axes: [right, up, back], fov }: BodyCamera, width: number, height: number): { figure: Pixels; depth: Pixels; normals: Pixels } {
   const parts = tubes(joints)
   const distance = (x: number, y: number, z: number) => {
     let near = 9
@@ -233,7 +233,7 @@ export function drawFigure(joints: Joints, { eye, axes: [right, up, back], fov }
   const toCenter = minus(center, eye)
   const zoom = Math.tan((fov * Math.PI) / 360) / (height / 2)
   const light = unit(add(add(back, up), times(right, 0.5)))
-  const figure = new Uint8ClampedArray(width * height * 4), depth = new Uint8ClampedArray(width * height * 4)
+  const figure = new Uint8ClampedArray(width * height * 4), depth = new Uint8ClampedArray(width * height * 4), normals = new Uint8ClampedArray(width * height * 4)
   const away = new Float32Array(width * height)
   let [nearest, farthest] = [Infinity, 0]
   for (let j = 0; j < height; j++) for (let i = 0; i < width; i++) {
@@ -254,9 +254,10 @@ export function drawFigure(joints: Joints, { eye, axes: [right, up, back], fov }
     const gray = 75 + 120 * Math.max(0, dot(normal, light))
     const at = j * width + i
     figure.set([gray, gray, gray, 255], at * 4)
+    normals.set([...[right, up, back].map((axis) => 127.5 * (1 + dot(normal, axis))), 255], at * 4)
     away[at] = t
     nearest = Math.min(nearest, t); farthest = Math.max(farthest, t)
   }
   away.forEach((t, i) => { const v = t && 255 - (200 * (t - nearest)) / Math.max(farthest - nearest, 1e-6); depth.set([v, v, v, t ? 255 : 0], i * 4) })
-  return { figure: { data: figure, width, height }, depth: { data: depth, width, height } }
+  return { figure: { data: figure, width, height }, depth: { data: depth, width, height }, normals: { data: normals, width, height } }
 }

@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { t } from '@/i18n'
 import { lightPattern, patternText, sourceText } from '@/lib/lightSetup'
+import { lightPresets } from '@/lib/lightPresets'
 import { groupLight, patchSet, type PoseSet, type SceneItem } from '@/lib/photoshoot'
 import { promptFamily, takesScenePicture } from '@/lib/shotPrompt'
 import { cn } from '@/lib/utils'
@@ -80,26 +81,25 @@ const NO_LIGHT = 'none'
 function LightChoice({ set, onZoom }: { set: PoseSet; onZoom: OpenZoom }) {
   const { state: setups } = useLightSetups()
   const chosen = set.light
-  const saved = setups.flatMap((setup) => groupLight(setup) ?? [])
+  const presets = lightPresets()
+  const known = [...setups, ...presets].flatMap((setup) => groupLight(setup) ?? [])
   // A light stays usable in its group after it was deleted.
-  const lights = chosen && !saved.some((light) => light.id === chosen.id) ? [chosen, ...saved] : saved
-  const url = setups.find((setup) => setup.id === chosen?.id)?.url
+  const lights = chosen && !known.some((light) => light.id === chosen.id) ? [chosen, ...known] : known
+  const url = [...setups, ...presets].find((setup) => setup.id === chosen?.id)?.url
   const choose = (id: string) => void updatePhotoshoot((state) => patchSet(state, set.id, { light: lights.find((light) => light.id === id) }))
   return (
     <div className="grid gap-2">
       <span className="text-sm font-medium">{t('布光（可选）')}</span>
       <div className="flex flex-wrap items-center gap-2">
         {chosen && url && <button type="button" aria-label={t('放大：{name}', { name: chosen.name })} onClick={() => onZoom(url)} className="size-11 shrink-0 cursor-zoom-in overflow-hidden rounded-lg bg-muted"><img src={url} alt="" className="h-full w-full object-cover" /></button>}
-        {lights.length > 0 && (
-          <Select value={chosen?.id ?? NO_LIGHT} onValueChange={choose}>
-            <SelectTrigger aria-label={t('布光（可选）')} className="max-w-full min-w-0 bg-background"><SelectValue /></SelectTrigger>
-            <SelectContent>
-              <SelectItem value={NO_LIGHT}>{t('随场景与风格')}</SelectItem>
-              {lights.map((light) => <SelectItem key={light.id} value={light.id}>{light.name || t('布光')}</SelectItem>)}
-            </SelectContent>
-          </Select>
-        )}
-        <Button size="sm" variant="outline" asChild><Link to="/light"><SunIcon />{lights.length ? t('布光解析') : t('从照片读取布光')}</Link></Button>
+        <Select value={chosen?.id ?? NO_LIGHT} onValueChange={choose}>
+          <SelectTrigger aria-label={t('布光（可选）')} className="max-w-full min-w-0 bg-background"><SelectValue /></SelectTrigger>
+          <SelectContent>
+            <SelectItem value={NO_LIGHT}>{t('随场景与风格')}</SelectItem>
+            {lights.map((light) => <SelectItem key={light.id} value={light.id}>{light.name || t('布光')}</SelectItem>)}
+          </SelectContent>
+        </Select>
+        <Button size="sm" variant="outline" asChild><Link to="/light"><SunIcon />{t('从照片读取布光')}</Link></Button>
       </div>
       <p className="text-xs text-muted-foreground">
         {chosen ? [patternText(lightPattern(chosen.reading)).name, sourceText(chosen.reading.source), chosen.reading.hard ? t('硬光') : t('柔光')].join(' · ') : t('选用后，光的方向、软硬与明暗会自动写入每一张的提示词。')}

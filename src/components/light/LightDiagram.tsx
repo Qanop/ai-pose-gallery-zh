@@ -32,6 +32,7 @@ export function LightDiagram({ light }: { light: LightReading }) {
   const legend = [
     { color: 'bg-amber-400', text: t('主光') },
     fill ? { color: 'bg-zinc-300 ring-1 ring-foreground/30', text: t('反光板') } : { color: 'bg-zinc-800 ring-1 ring-foreground/30', text: t('黑布') },
+    { color: 'bg-foreground', text: t('相机与人物') },
     ...(rims.length ? [{ color: 'bg-sky-400', text: t('轮廓光') }] : []),
   ]
   return (

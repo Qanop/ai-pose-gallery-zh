@@ -175,6 +175,7 @@ type Workflow = Record<string, { class_type: string; inputs: Record<string, unkn
 const STYLES = {
   mesh: { 'render_style': 'mesh', 'render_style.shader': 'default', 'render_style.opacity': 1, 'render_style.person_palette_falloff': 1, 'render_style.region': 'full_body' },
   depth: { 'render_style': 'mesh', 'render_style.shader': 'depth', 'render_style.opacity': 1, 'render_style.person_palette_falloff': 1, 'render_style.region': 'full_body' },
+  normals: { 'render_style': 'mesh', 'render_style.shader': 'normals', 'render_style.opacity': 1, 'render_style.person_palette_falloff': 1, 'render_style.region': 'full_body' },
   dots: {
     'render_style': 'openpose_2d', 'render_style.marker_radius_px': 8, 'render_style.stick_width_px': 1, 'render_style.limb_alpha': 0,
     'render_style.face_style': 'disabled', 'render_style.hand_style': 'disabled', 'render_style.person_palette_falloff': 1,

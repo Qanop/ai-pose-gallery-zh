@@ -5,6 +5,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { useImageZoom } from '@/components/common/useImageZoom'
 import { PhotoDrop } from '@/components/extractor/PhotoDrop'
 import { LightCard } from '@/components/light/LightCard'
+import { LightPresets } from '@/components/light/LightPresets'
 import { PicturePicker } from '@/components/light/PicturePicker'
 import { Skeleton } from '@/components/ui/skeleton'
 import { t } from '@/i18n'
@@ -37,6 +38,7 @@ function LightPage() {
         <PhotoDrop label={t('点击或拖入喜欢的照片，可多选')} fallbackName={t('布光')} onAdd={add} />
         <div><PicturePicker onPick={(picture) => void add(picture)} /></div>
       </Section>
+      <LightPresets onZoom={zoom.open} onAdd={({ name, url, reading }) => void updateLightSetups((list) => [{ id: crypto.randomUUID(), name, url, reading }, ...list])} />
       {setups.length > 0 && (
         <Section
           title={t('我的布光（{n}）', { n: setups.length })}

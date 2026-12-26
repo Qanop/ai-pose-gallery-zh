@@ -12,6 +12,7 @@ import type { PosePhoto } from '@/lib/photoshoot'
 import type { Angle } from '@/lib/poseAngles'
 import { poseImagePath } from '@/lib/recipeImages'
 import { bestSpot, measureRoom, placeBody, readGlb, ROOM_LOADER, type RoomMesh, roomWorkflow, type RoomSpace, seenFrom } from '@/lib/room'
+import { relight } from '@/lib/relight'
 import { FILL_PROMPT, fillGaps, isSteep, knownPixels, type Pixels, redrawRoom, steepCamera } from '@/lib/roomCamera'
 import { fitLight } from '@/lib/lightFit'
 import { faceBox, faceStops, type LightReading, lightWorkflow, readAnswers, surfaceWorkflow } from '@/lib/lightSetup'
@@ -270,7 +271,7 @@ async function renderBody(config: ApiConfig, { image, body, figure }: Pick<ReadB
     canvas.width = width
     canvas.height = height
     const context = canvas.getContext('2d')!
-    context.fillStyle = style === 'depth' ? '#000' : '#fff'
+    context.fillStyle = style ? '#000' : '#fff'
     context.fillRect(0, 0, width, height)
     if (background) {
       const cut = background.lastIndexOf('/')
@@ -278,7 +279,7 @@ async function renderBody(config: ApiConfig, { image, body, figure }: Pick<ReadB
       context.drawImage(await loadImage(await blobToDataUrl(file)), 0, 0, width, height)
     }
     context.imageSmoothingQuality = 'high'
-    context.drawImage(await loadImage(toUrl(style === 'depth' ? drawn.depth : drawn.figure)), 0, 0, width, height)
+    context.drawImage(await loadImage(toUrl(style === 'depth' ? drawn.depth : style === 'normals' ? drawn.normals : drawn.figure)), 0, 0, width, height)
     return [name, canvas.toDataURL('image/png')]
   })))
 }
@@ -401,6 +402,13 @@ export async function headOfPose(config: ApiConfig, pose: PoseItem, width: numbe
   return { ...lay(head), size: head.size * zoom, hips: lay(head.hips) }
 }
 
+/** The body in front of a background, in the light of the group when it has one. */
+async function renderInRoom(config: ApiConfig, read: ReadBody, render: BodyRender, light?: LightReading): Promise<string> {
+  if (!light) return (await renderBody(config, read, { view: render })).view
+  const { view, normals } = await renderBody(config, read, { view: render, normals: { ...render, style: 'normals', background: undefined } })
+  return toUrl(relight(await pixels(view), await pixels(normals), light))
+}
+
 async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
   const room = pose.room!
   const read = await bodyOf(config, pose)
@@ -411,7 +419,7 @@ async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
     const background = await steep.scene()
     const camera = seenFrom(body, spot, steep.camera)
     const zoom = pose.framing ? 2 : 1
-    const { view } = await renderBody(config, read, { view: { camera, width: CARD.width * zoom, height: CARD.height * zoom, background } })
+    const view = await renderInRoom(config, read, { camera, width: CARD.width * zoom, height: CARD.height * zoom, background }, room.light)
     return pose.framing ? framePicture(view, pose.framing, headIn(read, camera, CARD.width, CARD.height), CARD.width, CARD.height) : { url: view }
   }
   const background = await sceneUpload(config, room)
@@ -419,7 +427,7 @@ async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
   // Large enough that the used part has the size of a pose card.
   const zoom = pose.framing ? 2.5 : Math.min(2.5, CARD_HEIGHT / (crop.height * room.space.height))
   const width = Math.round((room.space.width * zoom) / 8) * 8, height = Math.round((room.space.height * zoom) / 8) * 8
-  const { view } = await renderBody(config, read, { view: { camera, width, height, background } })
+  const view = await renderInRoom(config, read, { camera, width, height, background }, room.light)
   if (pose.framing) {
     const within = { x: crop.x * width, y: crop.y * height, width: crop.width * width, height: crop.height * height }
     return framePicture(view, pose.framing, headIn(read, camera, width, height), width, height, within)
@@ -431,7 +439,7 @@ async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
   return { url: canvas.toDataURL('image/png') }
 }
 
-const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([pose.framing, poseImagePath(pose, false), pose.角度, room!.id, room!.url.length, room!.spot])
+const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([pose.framing, poseImagePath(pose, false), pose.角度, room!.id, room!.url.length, room!.spot, room!.light])
 const placeOnce = (config: ApiConfig, pose: PoseItem) => remember(placed, `${config.providers.comfyui.baseUrl}|${placedKey(pose)}`, () => place(config, pose))
 
 /**

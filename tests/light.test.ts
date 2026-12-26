@@ -1,8 +1,12 @@
 import assert from 'node:assert/strict'
+import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import { fitLight } from '../src/lib/lightFit'
 import { DEFAULT_LIGHT, faceBox, faceStops, isBounced, lightDifferences, lightGuide, lightPattern, type LightReading, lightWords, mainSide, readAnswers, SOURCES } from '../src/lib/lightSetup'
 import { applyEdit, type Edit, measureLook, NO_EDIT, scaleEdit, suggestEdit } from '../src/lib/photoLook'
+import { lightPlan, powerText } from '../src/lib/lightPlan'
+import { LIGHT_PRESETS, lightPresets } from '../src/lib/lightPresets'
+import { relight } from '../src/lib/relight'
 import type { Pixels } from '../src/lib/roomCamera'
 
 const SIZE = 96
@@ -138,4 +142,38 @@ test('a light becomes words that name the sides of the picture and no lamp or wi
     assert.doesNotMatch(lightWords({ ...DEFAULT_LIGHT, source }, 'en'), /window|softbox|\blamp|\bring\b|[\u4e00-\u9fff]/)
     assert.doesNotMatch(lightWords({ ...DEFAULT_LIGHT, source }, 'zh'), /[a-z]/i)
   }
+})
+
+test('every ready-made light has a picture and words of its own', () => {
+  const presets = lightPresets()
+  assert.equal(presets.length, LIGHT_PRESETS.length)
+  for (const { url, name } of presets) assert.ok(name && existsSync(new URL(`..${url}`, import.meta.url)), url)
+  assert.equal(new Set(presets.map(({ reading }) => lightWords(reading, 'en', true))).size, presets.length)
+  assert.equal(lightPattern(presets.find(({ id }) => id === 'preset-sun')!.reading), 'bounced')
+  assert.equal(lightPattern(presets.find(({ id }) => id === 'preset-rembrandt')!.reading), 'rembrandt')
+})
+
+test('the body in the room is lit from the side of the setup, and a dark setup dims the room', () => {
+  const room = picture(() => [200, 190, 180])
+  const gray = (lit: Pixels, x: number, y = 0.5) => lit.data[(Math.round(y * SIZE) * SIZE + Math.round(x * SIZE)) * 4]
+  const setup = (light: Partial<LightReading>) => relight(room, normals, { ...DEFAULT_LIGHT, height: 0, ...light })
+  const [right, left] = [setup({ side: 70, stops: 3 }), setup({ side: -70, stops: 3 })]
+  assert.ok(gray(right, 0.8) > gray(right, 0.2) + 60 && gray(left, 0.2) > gray(left, 0.8) + 60)
+  assert.equal(gray(right, 0.02, 0.02), 200, 'the room keeps its light')
+  const dark = setup({ side: 70, backdrop: 'dark' })
+  assert.ok(gray(dark, 0.02, 0.02) < 110 && gray(dark, 0.02, 0.02) > 20, 'dim, but not lost')
+  assert.ok(gray(setup({ side: 0, back: 'right' }), 0.91) > gray(setup({ side: 0 }), 0.91) + 40, 'a rim light shows at the edge')
+})
+
+test('the plan of a light names every lamp, the reflector and the camera', () => {
+  const rows = (id: string) => Object.fromEntries(lightPlan(lightPresets().find((preset) => preset.id === `preset-${id}`)!.reading).map((row) => [row.id, row]))
+  for (const { id } of lightPresets()) for (const row of ['main', 'background', 'camera']) assert.ok(rows(id.slice(7))[row], `${id} ${row}`)
+  assert.match(rows('side').main.where, /右侧，90°/)
+  assert.match(rows('side').fill.where, /左侧，90°/)
+  assert.match(rows('rim').rim.where, /左右各一盏/)
+  assert.match(rows('sun').main.where, /身后右侧，140°/)
+  assert.match(rows('sun').fill.where, /左侧，40°/)
+  assert.equal(rows('even').fill, undefined)
+  assert.equal(powerText(-2), '比主光暗 2 档（约 1/4）')
+  assert.equal(powerText(0.1), '与主光相同')
 })

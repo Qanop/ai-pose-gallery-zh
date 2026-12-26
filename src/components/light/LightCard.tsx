@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { t } from '@/i18n'
-import { DEFAULT_LIGHT, type Gear, lightGuide, lightPattern, type LightReading, type LightSetup, mainSide, patternText, SOURCES, sourceText } from '@/lib/lightSetup'
+import { DEFAULT_LIGHT, type Gear, lightPattern, type LightReading, type LightSetup, mainSide, patternText, SOURCES, sourceText } from '@/lib/lightSetup'
 import { activeSet, groupLight } from '@/lib/photoshoot'
 import { cn } from '@/lib/utils'
 import { lightKey, patchLightSetup, readLightOf, updateLightSetups } from '@/store/lightStore'
@@ -15,6 +15,7 @@ import { setGroupLight, usePhotoshoot } from '@/store/photoshootStore'
 import { useSpaceWork } from '@/store/spaceWork'
 import type { ApiConfig } from '@/types/gallery'
 import { LightDiagram } from './LightDiagram'
+import { LightGuide } from './LightGuide'
 import { PhotoFix } from './PhotoFix'
 import { PicturePicker } from './PicturePicker'
 
@@ -117,19 +118,7 @@ export function LightCard({ setup, config, canRead, gear, onZoom }: Props) {
         )}
       </div>
 
-      {light && (
-        <div>
-          <h4 className="text-sm font-semibold">{t('怎样布置')}</h4>
-          <ol className="mt-3 grid gap-3 @xl/section:grid-cols-2 @4xl/section:grid-cols-3">
-            {lightGuide(light, gear).map(({ title, text }, i) => (
-              <li key={title} className="min-w-0 rounded-xl bg-muted p-3">
-                <div className="flex items-center gap-2 text-sm font-medium"><span className="flex size-5 shrink-0 items-center justify-center rounded-full bg-primary text-xs text-primary-foreground">{i + 1}</span>{title}</div>
-                {text.map((line) => <p key={line} className="mt-1.5 text-sm text-muted-foreground">{line}</p>)}
-              </li>
-            ))}
-          </ol>
-        </div>
-      )}
+      {light && <LightGuide light={light} gear={gear} />}
 
       <div className="border-t border-border pt-4">
         <h4 className="text-sm font-semibold">{t('修正我的照片')}</h4>

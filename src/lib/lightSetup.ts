@@ -127,7 +127,7 @@ export function readAnswers(answers: LightAnswers, fit: LightFit | null, face?: 
   }
 }
 
-const DAYLIGHT: LightSource[] = ['window', 'sun', 'sky']
+export const DAYLIGHT: LightSource[] = ['window', 'sun', 'sky']
 
 /** The strong light is behind the person, and what reaches the face was thrown back by a wall, a curtain or the floor. */
 export const isBounced = ({ back, source, side, height, even }: LightReading) =>
@@ -185,8 +185,11 @@ const LIGHT_NAMES: Record<LightSource, [string, string]> = {
 }
 const LEFT_RIGHT = { left: ['left', '左侧'], right: ['right', '右侧'] } as const
 
-/** The light for an image model: short facts about where it comes from and what it does to the person. */
-export function lightWords(light: LightReading, language: 'en' | 'zh'): string {
+/**
+ * The light for an image model: short facts about where it comes from and what it does to the person.
+ * With `place`, the person is in a scene that was photographed in another light, so the words also say what becomes of that.
+ */
+export function lightWords(light: LightReading, language: 'en' | 'zh', place = false): string {
   const en = language === 'en'
   const say = (english: string, chinese: string) => (en ? english : chinese)
   const { source, hard, height, even, stops, back, backdrop, mixed } = light
@@ -229,10 +232,25 @@ export function lightWords(light: LightReading, language: 'en' | 'zh'): string {
             : say(`Light from behind makes a bright edge on the hair and shoulder on the ${at(back === 'right')}`, `身后的光在${at(back === 'right')}的头发与肩膀上勾出亮边`),
       ]
   return [
+    ...(place ? placeWords(light, say) : []),
     ...parts,
-    backdrop === 'bright' ? say('The background is brighter than the person', '背景比人物亮') : backdrop === 'dark' ? say('The background is darker than the person', '背景比人物暗') : '',
+    place ? '' : backdrop === 'bright' ? say('The background is brighter than the person', '背景比人物亮') : backdrop === 'dark' ? say('The background is darker than the person', '背景比人物暗') : '',
     mixed ? say('Warm and cool light meet in the picture', '画面中冷暖光并存') : '',
   ].filter(Boolean).join(say('. ', '；'))
+}
+
+/** They come first: otherwise the image model keeps the light of the scene picture, and a dark setup changes almost nothing. */
+function placeWords({ source, hard, backdrop }: LightReading, say: (english: string, chinese: string) => string): string[] {
+  const day = DAYLIGHT.includes(source)
+  if (backdrop === 'dark') return [
+    say('low-key picture', '暗调画面'),
+    say(`The daylight of the place is ${day ? 'weak' : 'switched off'} and the place is dim, its walls and ground are dark, in deep shadow`, `场景中的日光${day ? '很弱' : '已熄灭'}，环境昏暗，墙面与地面沉入阴影`),
+    say('The main light falls only on the person', '主光只照在人物身上'),
+  ]
+  return [
+    hard && day ? '' : say('No sunlight and no sun patches on the walls, the curtains and the ground', '墙面、窗帘与地面上没有阳光与光斑'),
+    backdrop === 'bright' ? say('The walls and the ground are bright', '墙面与地面明亮') : '',
+  ].filter(Boolean)
 }
 
 export interface GuideStep { title: string; text: string[] }

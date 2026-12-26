@@ -1,5 +1,6 @@
 import type { Joints } from '@/lib/bodyFigure'
 import type { Framing } from '@/lib/framing'
+import type { LightReading } from '@/lib/lightSetup'
 import type { RoomSpace, Spot } from '@/lib/room'
 
 export interface PoseItem {
@@ -20,7 +21,7 @@ export interface PoseItem {
   /** Poses of a group: how much of the person the shot shows. Missing means all of it. */
   framing?: Framing
   /** Shots only: the measured scene in which the pose is placed at its real size, see roomPoseImage(). */
-  room?: { id: string; url: string; space: RoomSpace; spot?: Spot }
+  room?: { id: string; url: string; space: RoomSpace; spot?: Spot; /** The body is lit like this. */ light?: LightReading }
   id: string
   体系: string
   姿势编号: string

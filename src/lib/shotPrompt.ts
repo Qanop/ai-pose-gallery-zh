@@ -218,18 +218,29 @@ export function fillSlots(template: string, values: Record<string, string>): str
   )
 }
 
+/** What a scene description says about its light, when the shot gets another one. */
+export const withoutLightWords = (words: string) =>
+  words.split(/\s*[,，、]\s*/)
+    .filter((part) => !/light(?:ing)?\b|sunshine|光线|灯光|阳光|日光|自然光|光照/i.test(part))
+    .map((part) => part.replace(/\b(?:bright|sunny|sunlit|airy|dark|dim)\s+|明亮的?|昏暗的?/gi, '').trim())
+    .filter(Boolean).join(/[\u4e00-\u9fff]/.test(words) ? '，' : ', ')
+
+/** A closer shot shows little of the room. Furniture and windows that are only named there appear next to the person. */
+const OBJECTS = /window|chair|sofa|couch|table|stool|bench|\bbed\b|窗|椅|沙发|桌|凳|床/i
+export const withoutObjects = (words: string) => words.split(/\s*[,，、]\s*/).filter((part) => part && !OBJECTS.test(part)).join(/[\u4e00-\u9fff]/.test(words) ? '，' : ', ')
+
 /** Services that take a scene picture next to the person, outfit and pose. The others get only its description. */
 export const takesScenePicture = (config: ApiConfig) => promptFamily(config) === 'flux' || ['gemini', 'gpt', 'qwen', 'doubao'].includes(config.activeProvider)
 
 /** Goes into the scene slot, so an edited prompt uses the picture too. `number` is its place among the FLUX.2 images. */
 export function scenePictureText(family: PromptFamily, number: number, words: string, light = false): string {
-  if (family === 'default') return `人物身处最后一张参考图所示的地点，建筑、地面、陈设、材质与颜色保持一致${light ? '' : '，该地点的光线自然照在人物身上'}；最后一张参考图只提供场景，其中的人物不出现${words && `。场景说明：${words}`}`
-  return `the place of image ${number} surrounds the person, with the same walls, ground, objects, materials and colors${words && ` (${words})`}.${light ? '' : ' The light of that place falls on the person.'} The camera is at the same height as in image 1, so only a part of the place is visible, slightly out of focus behind the person`
+  if (family === 'default') return `人物身处最后一张参考图所示的地点，建筑、地面、陈设、材质与颜色保持一致${light ? '，但不沿用该地点原有的光线' : '，该地点的光线自然照在人物身上'}；最后一张参考图只提供场景，其中的人物不出现${words && `。场景说明：${words}`}`
+  return `the place of image ${number} surrounds the person, with the same walls, ground, objects${light ? ' and materials' : ', materials and colors'}${words && ` (${words})`}. ${light ? 'Only the light of that place is new.' : 'The light of that place falls on the person.'} The camera is at the same height as in image 1, so only a part of the place is visible, slightly out of focus behind the person`
 }
 
 /** The mannequin already stands in the scene, so there is no picture of the scene besides it. */
 export const roomText = (words: string, light = false) =>
-  `the place around the mannequin in image 1 stays exactly as it is${words && ` (${words})`}: same walls, ground, objects, materials, colors and camera, everything in the same position and size. The mannequin already has the right size for this place, so the person is not bigger. ${light ? 'The person throws a shadow on the ground' : 'The light of the place falls on the person, with a soft shadow on the ground'}`
+  `the place around the mannequin in image 1${light ? '' : ' stays exactly as it is'}${words && ` (${words})`}: same walls, ground, objects, materials${light ? '' : ', colors'} and camera, everything in the same position and size. The mannequin already has the right size for this place, so the person is not bigger. ${light ? 'Only the light of the place is new' : 'The light of the place falls on the person, with a soft shadow on the ground'}`
 
 export function fillShotPrompt(template: string, pose: PoseItem, scene: string, family: PromptFamily, light = ''): string {
   const place = scene.trim() || (family === 'flux' ? 'plain light gray studio background' : '')

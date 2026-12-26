@@ -828,6 +828,16 @@ test('a light setup goes into every prompt of the group and leaves with it', () 
 
   const place = { id: 'r', name: 'Room', url: 'data:image/png;base64,AA==' }
   assert.match(groupShotPrompt(recipe, flux, { ...plain, sceneImage: place }, pose('a')), /The light of that place falls on the person/)
-  assert.doesNotMatch(groupShotPrompt(recipe, flux, { ...set, sceneImage: place }, pose('a')), /The light of that place/)
+  assert.doesNotMatch(groupShotPrompt(recipe, flux, { ...set, sceneImage: place }, pose('a')), /The light of that place falls/)
+
+  // The place stays, but not its light: otherwise a dark setup leaves the room as bright as it was.
+  const measured = { ...place, words: 'Bright room, white walls, wooden floor, hanging lamps, soft natural light', space: { width: 90, height: 160 } as never }
+  const dark = groupLight({ id: 'd', name: 'Dark', url: '', reading: { ...DEFAULT_LIGHT, source: 'lamp', backdrop: 'dark' } })!
+  const relit = groupShotPrompt(recipe, flux, { ...plain, sceneImage: measured, light: dark }, pose('a'))
+  assert.match(relit, /Scene: the place around the mannequin in image 1 \(room, white walls, wooden floor, hanging lamps\): same walls, ground, objects, materials and camera/)
+  assert.match(relit, /Only the light of the place is new/)
+  assert.match(relit, /Light: low-key picture\. The daylight of the place is switched off and the place is dim/)
+  assert.doesNotMatch(relit, /studio background/)
+  assert.match(groupShotPrompt(recipe, flux, { ...plain, sceneImage: measured }, pose('a')), /stays exactly as it is \(Bright room, white walls, wooden floor, hanging lamps, soft natural light\)/)
   assert.match(groupShotPrompt(recipe, withKey('gemini'), set, pose('a')), /布光：柔和的自然窗光从画面左侧前方照来.*。人物与场景都以此布光为准。/)
 })

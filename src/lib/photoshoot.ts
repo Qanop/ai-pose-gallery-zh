@@ -7,7 +7,7 @@ import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine } from '@/lib/shotPrompt'
+import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine, withoutObjects, withoutLightWords } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -286,7 +286,7 @@ export function poseRoom(config: ApiConfig, set: PoseSet | null | undefined, pos
   const scene = scenePicture(config, set)
   if (!scene?.space || set?.realSize === false || promptFamily(config) !== 'flux') return undefined
   if (pose.id.startsWith('pair')) return undefined
-  return { id: scene.id, url: scene.url, space: scene.space, ...(set?.spot && { spot: set.spot }) }
+  return { id: scene.id, url: scene.url, space: scene.space, ...(set?.spot && { spot: set.spot }), ...(set?.light && { light: set.light.reading }) }
 }
 
 /** Other services than FLUX.2 take the scene as one more reference. */
@@ -306,16 +306,18 @@ const PLAIN_STUDIO = { bright: 'plain white studio background', middle: 'plain l
 
 function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
   const family = promptFamily(config)
-  const words = [set.sceneImage?.words, set.scene].map((text) => text?.trim()).filter(Boolean).join(family === 'flux' ? ', ' : '，')
+  const light = set.light?.reading
+  const room = Boolean(poseRoom(config, set, pose)), picture = scenePicture(config, set)
+  const about = light ? withoutLightWords(set.sceneImage?.words ?? '') : set.sceneImage?.words ?? ''
+  const words = [room && pose.framing ? withoutObjects(about) : about, set.scene].map((text) => text?.trim()).filter(Boolean).join(family === 'flux' ? ', ' : '，')
   // In two steps the outfit comes later, so the scene is the third image; in one step it follows the outfit.
   const number = canSplitSteps(recipe, config) && !promptSteps(template)[1] ? 4 : 3
-  const light = set.light && lightWords(set.light.reading, family === 'flux' ? 'en' : 'zh')
-  const place = poseRoom(config, set, pose)
+  const place = room
     ? roomText(words, Boolean(light))
-    : scenePicture(config, set)
+    : picture
       ? scenePictureText(family, number, words, Boolean(light))
-      : words || (light && family === 'flux' ? PLAIN_STUDIO[set.light!.reading.backdrop] : '')
-  return fillShotPrompt(template, pose, place, family, light)
+      : words || (light && family === 'flux' ? PLAIN_STUDIO[light.backdrop] : '')
+  return fillShotPrompt(template, pose, place, family, light && lightWords(light, family === 'flux' ? 'en' : 'zh', Boolean(picture)))
 }
 
 /** `prompt` replaces the group's prompt for this shot only; `fixOf` is the shot it should improve. */
