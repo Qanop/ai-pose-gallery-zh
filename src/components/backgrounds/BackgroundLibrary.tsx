@@ -2,16 +2,18 @@ import { Link } from '@tanstack/react-router'
 import { CameraIcon, CheckIcon, LoaderCircleIcon, RulerIcon, SearchIcon, Trash2Icon } from 'lucide-react'
 import { useState } from 'react'
 import { Section } from '@/components/common/FormSection'
+import { DescribeButton } from '@/components/extractor/DescribeButton'
 import type { OpenZoom } from '@/components/common/useImageZoom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { t } from '@/i18n'
 import { toast } from '@/lib/notifications'
+import { DESCRIPTION_LIMIT } from '@/lib/describe'
 import { activeSet, patchSet, type SceneItem } from '@/lib/photoshoot'
 import { cn } from '@/lib/utils'
 import { editScene, updateMyScenes, updatePhotoshoot, useMyScenes, usePhotoshoot } from '@/store/photoshootStore'
-import { measureSavedScene, useSpaceModel, useSpaceWork } from '@/store/spaceWork'
+import { describeSavedScene, isDescribing, measureSavedScene, useSpaceModel, useSpaceWork } from '@/store/spaceWork'
 import { useStudio } from '@/store/studioStore'
 
 /** Worth a search field from here on. */
@@ -23,6 +25,7 @@ export function BackgroundLibrary({ onZoom }: { onZoom: OpenZoom }) {
   const { state: scenes, loaded } = useMyScenes()
   const { state } = usePhotoshoot()
   const canMeasure = useSpaceModel(apiConfig, 'room')
+  const canDescribe = useSpaceModel(apiConfig, 'words')
   const work = useSpaceWork()
   const [query, setQuery] = useState('')
   const set = activeSet(state)
@@ -65,7 +68,8 @@ export function BackgroundLibrary({ onZoom }: { onZoom: OpenZoom }) {
               <img src={scene.url} alt={scene.name} className="h-full w-full object-contain" />
             </button>
             <Input value={scene.name} maxLength={80} className="h-7 px-2 text-xs" aria-label={t('背景名称')} onChange={(e) => void editScene(scene.id, { name: e.target.value })} />
-            <Textarea value={scene.words ?? ''} maxLength={300} rows={2} className="text-xs" aria-label={t('背景描述：{name}', { name: scene.name })} placeholder={t('写进提示词的说明（可留空）')} onChange={(e) => void editScene(scene.id, { words: e.target.value })} />
+            <Textarea value={scene.words ?? ''} maxLength={DESCRIPTION_LIMIT.scene} rows={2} className="text-xs" aria-label={t('背景描述：{name}', { name: scene.name })} placeholder={t('写进提示词的说明（可留空）')} onChange={(e) => void editScene(scene.id, { words: e.target.value })} />
+            {canDescribe && <DescribeButton busy={isDescribing(work, scene.id)} filled={Boolean(scene.words?.trim())} onClick={() => void describeSavedScene(apiConfig, scene)} />}
             {scene.space ? (
               <p className="flex items-center gap-1.5 px-1 text-xs text-muted-foreground"><RulerIcon className="size-3.5 shrink-0 text-emerald-600" />{t('已测量：地面延伸 {depth} 米，镜头高 {eye} 米', { depth: scene.space.depth.toFixed(1), eye: scene.space.eye.toFixed(1) })}</p>
             ) : canMeasure ? (

@@ -11,10 +11,12 @@ import en from '../src/i18n/locales/en'
 import th from '../src/i18n/locales/th'
 import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose } from '../src/lib/poseDescription'
 import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
+import { cleanDescription, DESCRIBE_LOADER, describeLanguage, describeWorkflow, withDescription } from '../src/lib/describe'
 import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
 import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAngles, newMyPose, replacePoseImage } from '../src/lib/poseAngles'
 import { angleCamera, bodyWorkflow, facing, leanOnFloor, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
-import { bestSpot, floorAt, measureRoom, placeBody, project } from '../src/lib/room'
+import { bestSpot, floorAt, measureRoom, placeBody, project, roomAxes, seenFrom } from '../src/lib/room'
+import { fillGaps, knownPixels, redrawRoom, steepCamera } from '../src/lib/roomCamera'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
 import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
@@ -323,6 +325,7 @@ test('pose words name the pose and file names without meaning are dropped', () =
   assert.equal(poseTitle(text, 'x'), 'Kneeling · arms free')
   assert.equal(toggleArmPose(text, 'One hand up', ', '), 'Kneeling, arms free')
   assert.equal(poseTitle('', 'Photo pose'), 'Photo pose')
+  assert.equal(poseTitle('Sitting on the floor with one leg bent, one hand grasping the foot of the extended leg', 'x'), 'Sitting on the floor with one leg bent')
   assert.deepEqual(['8a4cf015-image.png', 'IMG_2041.jpg', 'Screenshot 2026-12-25 at 10.22.33.png', 'seated-window.jpg'].map(photoName), ['', '', '', 'seated window'])
   for (const pose of [...BODY_POSES, ...ARM_POSES]) assert.ok(en[pose] && th[pose], pose)
 })
@@ -665,9 +668,11 @@ test('a measured scene puts the pose into the room instead of adding a picture o
   const placed = shotJob(recipe, config, set, standing)
   assert.deepEqual([placed.recipe.pose?.room?.id, placed.recipe.pose?.room?.spot, placed.recipe.workflowImages], ['loft', { x: 0, z: -3 }, undefined])
   assert.match(placed.prompt, /stays exactly as it is \(brick loft\)[^]*already has the right size/)
-  // Another camera height, a pair, a switched off size or an unmeasured scene: the picture stays a reference.
+  // High and low angles get their own view of the room.
+  assert.ok(shotJob(recipe, config, set, { ...standing, 角度: '俯视' }).recipe.pose?.room)
+  // A pair, a switched off size or an unmeasured scene: the picture stays a reference.
   for (const [other, item] of [
-    [set, { ...standing, 角度: '俯视' }], [set, { ...standing, id: 'pair-1' }], [{ ...set, realSize: false }, standing], [{ ...set, sceneImage: { ...scene, space: undefined } }, standing],
+    [set, { ...standing, id: 'pair-1' }], [{ ...set, realSize: false }, standing], [{ ...set, sceneImage: { ...scene, space: undefined } }, standing],
   ] as const) {
     const job = shotJob(recipe, config, other, item)
     assert.equal(job.recipe.pose?.room, undefined)
@@ -682,4 +687,81 @@ test('cleanup of a background removes only what was chosen', () => {
   assert.doesNotMatch(text({ cleanup: [] }), /clutter|stickers/)
   assert.match(text({ cleanup: ['lights', 'clutter', 'text'] }), /remove all lamps[^]*remove clutter[^]*remove signs/)
   assert.doesNotMatch(text({ cleanup: ['clutter'] }), /remove all lamps/)
+})
+
+test('a room from another camera: same place, new height, gaps where the picture shows nothing', () => {
+  const room = measureRoom(roomPoints(), 1200, 800)!
+  const body = { tilt: 0, yaw: 0, min: [-0.25, 0, -0.15], max: [0.25, 1.7, 0.15] } as Parameters<typeof steepCamera>[3]
+  const spot = { x: 0.4, z: -3 }
+  const high = steepCamera(room, '俯视', spot, body), low = steepCamera(room, '仰视', spot, body)
+  assert.ok(high.eye[1] > room.eye + 0.5 && high.eye[1] < room.top && high.axes[2][1] > 0.2)
+  assert.ok(low.eye[1] < 0.5 && low.eye[1] >= 0.3 && low.axes[2][1] < 0)
+  // Both stay on the line between the person and the first camera.
+  for (const { eye } of [high, low]) assert.ok(Math.abs(eye[0] * spot.z - eye[2] * spot.x) < 1e-9)
+  // The body sees the camera straight in front, at the same height and distance.
+  const seen = seenFrom(body, spot, high)
+  assert.ok(Math.abs(seen.eye[0]) < 1e-9 && Math.abs(seen.eye[1] - high.eye[1]) < 1e-9)
+  assert.ok(Math.abs(seen.eye[2] - Math.hypot(high.eye[0] - spot.x, high.eye[2] - spot.z)) < 1e-9)
+
+  // A floor patch, red on the left and blue on the right, as the first camera sees it.
+  const level = { ...room, width: 100, height: 100, focal: 100, eye: 1, up: [0, 1, 0] as [number, number, number] }
+  const picture = { data: new Uint8ClampedArray(100 * 100 * 4), width: 100, height: 100 }
+  for (let i = 0; i < 10000; i++) picture.data.set(i % 100 < 50 ? [200, 0, 0, 255] : [0, 0, 200, 255], i * 4)
+  const mesh = { positions: new Float32Array([-1, -1, -2.5, 1, -1, -2.5, 1, -1, -4, -1, -1, -4]), triangles: new Uint32Array([0, 1, 2, 0, 2, 3]) }
+  const same = redrawRoom(mesh, picture, level, { eye: [0, 1, 0], axes: [[1, 0, 0], [0, 1, 0], [0, 0, 1]], fov: (2 * Math.atan(0.5) * 180) / Math.PI }, 100, 100)
+  const at = (image: typeof same, x: number, y: number) => [...image.data.slice((y * 100 + x) * 4, (y * 100 + x) * 4 + 4)]
+  assert.deepEqual([at(same, 30, 80), at(same, 70, 80), at(same, 50, 20)], [[200, 0, 0, 255], [0, 0, 200, 255], [0, 0, 0, 0]])
+  const down = redrawRoom(mesh, picture, level, steepCamera({ ...level, top: 3 }, '俯视', { x: 0, z: -3 }, body), 100, 100)
+  // Seen from above, the patch is still red on the left and blue on the right.
+  const row = Array.from({ length: 100 }, (_, y) => y).filter((y) => at(down, 45, y)[3])
+  assert.ok(row.length > 5 && row.every((y) => at(down, 45, y)[0] === 200 && at(down, 55, y)[2] === 200))
+  // The first camera is tilted here. A small patch of the floor still lands where the new camera sees that place.
+  const up = [0.1, 0.98, 0.17].map((value) => value / Math.hypot(0.1, 0.98, 0.17)) as [number, number, number]
+  const seenByFirst = ([x, y, z]: number[]) => roomAxes(up).map((axis) => axis[0] * x + axis[1] * (y - 1.3) + axis[2] * z)
+  const place = [0.3, 0, -3], small = [[-0.03, -0.03], [0.03, -0.03], [0, 0.06]].flatMap(([x, z]) => seenByFirst([place[0] + x, 0, place[2] - z]))
+  const drawn = redrawRoom({ positions: new Float32Array(small), triangles: new Uint32Array([0, 1, 2]) }, picture, { ...level, up, eye: 1.3, free: [], width: 1, height: 1, focal: 10 }, high, 900, 1200)
+  const lit = Array.from({ length: 900 * 1200 }, (_, i) => i).filter((i) => drawn.data[i * 4 + 3])
+  const mean = [lit.reduce((sum, i) => sum + (i % 900), 0) / lit.length, lit.reduce((sum, i) => sum + Math.floor(i / 900), 0) / lit.length]
+  const [sx, sy, sz] = high.axes.map((axis) => axis.reduce((sum, value, i) => sum + value * (place[i] - high.eye[i]), 0))
+  const lens = 600 / Math.tan((high.fov * Math.PI) / 360)
+  assert.ok(Math.hypot(mean[0] - 450 - (sx / -sz) * lens, mean[1] - 600 + (sy / -sz) * lens) < 3, String(mean))
+
+  const known = knownPixels(same, 1), full = fillGaps(same, known)
+  assert.ok(known.reduce((a, b) => a + b, 0) < same.data.filter((value, i) => i % 4 === 3 && value > 0).length)
+  assert.ok(full.data.every((value, i) => i % 4 !== 3 || value === 255))
+  // A gap takes the colors next to it.
+  const sides = { ...picture, data: picture.data.slice() }
+  for (let i = 0; i < 10000; i++) if (i >= 4000 && i < 6000) sides.data[i * 4 + 3] = 0
+  const closed = fillGaps(sides, knownPixels(sides, 1))
+  assert.ok(at(closed, 10, 50)[0] > 150 && at(closed, 10, 50)[2] < 50 && at(closed, 90, 50)[2] > 150)
+})
+
+test('uploaded pictures are described by the local model', () => {
+  const workflow = describeWorkflow('a.png', 'pose', describeLanguage('en'))
+  assert.equal(workflow.model.inputs.clip_name, DESCRIBE_LOADER.file)
+  assert.equal(workflow.image.inputs.image, 'a.png')
+  assert.deepEqual(workflow.answer.inputs['images.image1'], ['small', 0])
+  assert.match(workflow.answer.inputs.prompt, /Answer in English only\.$/)
+  assert.match(describeWorkflow('a.png', 'scene', describeLanguage('zh')).answer.inputs.prompt, /简体中文/)
+  // The model writes poor Thai.
+  assert.equal(describeLanguage('th'), 'en')
+
+  assert.equal(cleanDescription('"Industrial loft, brick walls, no windows, brick walls,\nwooden floor."', 'scene', ', '), 'Industrial loft, brick walls, wooden floor')
+  assert.equal(cleanDescription('坐在地上，一腿弯曲，没有鞋子，抬头。', 'pose', '，'), '坐在地上，一腿弯曲，抬头')
+  assert.equal(cleanDescription('Northern light, notebook on a desk', 'scene', ', '), 'Northern light, notebook on a desk')
+  const long = cleanDescription(Array.from({ length: 80 }, (_, i) => `phrase ${i}`).join(', '), 'scene', ', ')
+  assert.ok(long.length <= 300 && /phrase \d+$/.test(long))
+  assert.equal(cleanDescription(' . ', 'scene', ', '), '')
+})
+
+test('an automatic description never replaces what somebody typed meanwhile', () => {
+  const photo = { id: 'a', name: 'a', url: 'a', aspect: 'portrait' as const, proposals: [] }
+  assert.equal(withDescription(photo, 'Standing', undefined).hint, 'Standing')
+  assert.equal(withDescription({ ...photo, hint: 'my words' }, 'Standing', undefined).hint, 'my words')
+  assert.equal(withDescription({ ...photo, hint: 'old' }, 'Standing', 'old').hint, 'Standing')
+})
+
+test('choosing a body position replaces the automatic one', () => {
+  assert.equal(setBodyPose('Sitting on the floor, one hand on the head', 'Kneeling', ['Standing', 'Kneeling'], ', '), 'Kneeling, one hand on the head')
+  assert.equal(setBodyPose('one hand on the head', 'Kneeling', ['Standing', 'Kneeling'], ', '), 'Kneeling, one hand on the head')
 })

@@ -6,13 +6,16 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
 import { t } from '@/i18n'
+import { DESCRIPTION_LIMIT, withDescription } from '@/lib/describe'
 import { toast } from '@/lib/notifications'
 import { customOutfit, outfitJobs, type OutfitPhoto, type OutfitStyle } from '@/lib/outfitExtract'
-import { FIRST_PROPOSALS, type Proposal } from '@/lib/photoshoot'
+import { FIRST_PROPOSALS, type Proposal, type SourcePhoto } from '@/lib/photoshoot'
 import { poseTitle } from '@/lib/poseDescription'
 import { cn } from '@/lib/utils'
 import { updateMyOutfits, updateOutfitPhotos, useMyOutfits, useOutfitPhotos } from '@/store/photoshootStore'
+import { describe, isDescribing, useSpaceModel, useSpaceWork } from '@/store/spaceWork'
 import { useStudio } from '@/store/studioStore'
+import { DescribeButton } from './DescribeButton'
 import { PhotoDrop } from './PhotoDrop'
 import type { ExtractPanelProps } from './PosePanel'
 import { ProposalCard } from './ProposalCard'
@@ -22,8 +25,13 @@ const STYLES: { id: OutfitStyle; label: string }[] = [{ id: 'real', label: '真�
 export function OutfitPanel({ canGenerate, templateFor, start, onZoom }: ExtractPanelProps) {
   const { state: photos, loaded } = useOutfitPhotos()
   const { statesOf } = useQueue()
+  const { apiConfig } = useStudio()
+  const canDescribe = useSpaceModel(apiConfig, 'words')
+  const work = useSpaceWork()
   const untouched = photos.filter((photo) => !photo.proposals.length)
   const patch = (id: string, change: (photo: OutfitPhoto) => OutfitPhoto) => updateOutfitPhotos((list) => list.map((item) => (item.id === id ? change(item) : item)))
+
+  const describePhoto = (photo: SourcePhoto) => describe(apiConfig, 'outfit', photo, (words) => patch(photo.id, (item) => withDescription(item, words, photo.hint)))
 
   const saveChosen = async (photo: OutfitPhoto, title: string, chosen: Proposal[]) => {
     const earlier = photo.proposals.filter((proposal) => proposal.added).length
@@ -54,10 +62,11 @@ export function OutfitPanel({ canGenerate, templateFor, start, onZoom }: Extract
           fallbackName={t('提取的服装')}
           disabled={!loaded}
           // A series of pictures usually has the same style.
-          onAdd={(photo) => updateOutfitPhotos((list) => [...list, { ...photo, style: list.at(-1)?.style ?? 'real' }])}
+          onAdd={async (photo) => { await updateOutfitPhotos((list) => [...list, { ...photo, style: list.at(-1)?.style ?? 'real' }]); void describePhoto(photo) }}
         />
         {photos.map((photo) => {
           const title = poseTitle(photo.hint, photo.name)
+          const describing = isDescribing(work, photo.id)
           return (
             <ProposalCard
               key={photo.id}
@@ -65,6 +74,7 @@ export function OutfitPanel({ canGenerate, templateFor, start, onZoom }: Extract
               title={title}
               pending={statesOf((target) => target.kind === 'outfit' && target.photoId === photo.id)}
               canGenerate={canGenerate}
+              describing={describing}
               addedLabel={t('已保存')}
               addLabel={(n) => t('保存到我的服装（{n}）', { n })}
               onPropose={(count) => void start('pose', (config) => outfitJobs(photo, count, config, templateFor(config)))}
@@ -82,14 +92,15 @@ export function OutfitPanel({ canGenerate, templateFor, start, onZoom }: Extract
               </div>
               <Textarea
                 value={photo.hint ?? ''}
-                maxLength={400}
+                maxLength={DESCRIPTION_LIMIT.outfit}
                 rows={3}
                 className="text-xs"
                 aria-label={t('服装描述：{name}', { name: title })}
                 placeholder={t('描述服装，如：米色西装外套、白衬衫、红色丝带、黑色百褶裙')}
                 onChange={(e) => { const hint = e.target.value; void patch(photo.id, (item) => ({ ...item, hint })) }}
               />
-              {!photo.hint?.trim() && <p className="text-xs text-amber-700 dark:text-amber-400">{t('请先写出每件衣物、袜子和鞋子，否则结果常常缺少鞋袜。')}</p>}
+              {canDescribe && <DescribeButton busy={describing} filled={Boolean(photo.hint?.trim())} onClick={() => void describePhoto(photo)} />}
+              {!photo.hint?.trim() && !describing && <p className="text-xs text-amber-700 dark:text-amber-400">{t('请先写出每件衣物、袜子和鞋子，否则结果常常缺少鞋袜。')}</p>}
             </ProposalCard>
           )
         })}

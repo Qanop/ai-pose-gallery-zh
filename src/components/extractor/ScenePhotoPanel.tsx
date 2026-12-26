@@ -6,13 +6,15 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { t } from '@/i18n'
+import { DESCRIPTION_LIMIT, withDescription } from '@/lib/describe'
 import { FIRST_PROPOSALS, type Proposal, type SourcePhoto } from '@/lib/photoshoot'
 import { poseTitle } from '@/lib/poseDescription'
 import { type Cleanup, cleanupOf, newScene, sceneJobs, type ScenePhoto } from '@/lib/sceneExtract'
 import { cn } from '@/lib/utils'
 import { updateScenePhotos, useMyScenes, useScenePhotos } from '@/store/photoshootStore'
-import { saveScenes } from '@/store/spaceWork'
+import { describe, isDescribing, saveScenes, useSpaceModel, useSpaceWork } from '@/store/spaceWork'
 import { useStudio } from '@/store/studioStore'
+import { DescribeButton } from './DescribeButton'
 import { PhotoDrop } from './PhotoDrop'
 import type { ExtractPanelProps } from './PosePanel'
 import { ProposalCard } from './ProposalCard'
@@ -43,6 +45,8 @@ type Props = Pick<ExtractPanelProps, 'canGenerate' | 'templateFor' | 'start' | '
 
 export function ScenePhotoPanel({ canGenerate, templateFor, start, onZoom, cleanFirst = true }: Props) {
   const { apiConfig } = useStudio()
+  const canDescribe = useSpaceModel(apiConfig, 'words')
+  const work = useSpaceWork()
   const [clean, setClean] = useState(cleanFirst)
   const [cleanup, setCleanup] = useState<Cleanup[]>(['lights'])
   const { state: photos, loaded } = useScenePhotos()
@@ -50,6 +54,8 @@ export function ScenePhotoPanel({ canGenerate, templateFor, start, onZoom, clean
   const { statesOf } = useQueue()
   const untouched = photos.filter((photo) => !photo.proposals.length)
   const patch = (id: string, change: Partial<ScenePhoto>) => updateScenePhotos((list) => list.map((item) => (item.id === id ? { ...item, ...change } : item)))
+
+  const describePhoto = (photo: ScenePhoto) => describe(apiConfig, 'scene', photo, (words) => updateScenePhotos((list) => list.map((item) => (item.id === photo.id ? withDescription(item, words, photo.hint) : item))))
 
   const saveChosen = async (photo: ScenePhoto, title: string, chosen: Proposal[]) => {
     const earlier = photo.proposals.filter((proposal) => proposal.added).length
@@ -63,7 +69,10 @@ export function ScenePhotoPanel({ canGenerate, templateFor, start, onZoom, clean
     if (!clean) return saveScenes(apiConfig, [newScene(photo.id, photo.name, photo.url)])
     const added: ScenePhoto = { ...photo, cleanup }
     await updateScenePhotos((list) => [...list, added])
-    if (!cleanFirst && canGenerate) await start('pose', (config) => sceneJobs(added, FIRST_PROPOSALS, config, templateFor(config)))
+    // The next upload does not wait, but the proposals do: what the place looks like goes into their prompt.
+    void describePhoto(added).then((hint) => {
+      if (!cleanFirst && canGenerate) void start('pose', (config) => sceneJobs({ ...added, hint }, FIRST_PROPOSALS, config, templateFor(config)))
+    })
   }
 
   return (
@@ -86,6 +95,7 @@ export function ScenePhotoPanel({ canGenerate, templateFor, start, onZoom, clean
       <PhotoDrop label={t('点击或拖入影棚或地点的照片，可多选')} fallbackName={t('背景')} disabled={!loaded} onAdd={addPhoto} />
       {photos.map((photo) => {
         const title = poseTitle(photo.hint, photo.name)
+        const describing = isDescribing(work, photo.id)
         // An empty place needs no extraction.
         const photoSaved = saved.some((scene) => scene.id === photo.id)
         return (
@@ -96,6 +106,7 @@ export function ScenePhotoPanel({ canGenerate, templateFor, start, onZoom, clean
             title={title}
             pending={statesOf((target) => target.kind === 'scene' && target.photoId === photo.id)}
             canGenerate={canGenerate}
+            describing={describing}
             addedLabel={t('已保存')}
             addLabel={(n) => t('保存到背景库（{n}）', { n })}
             onPropose={(count) => void start('pose', (config) => sceneJobs(photo, count, config, templateFor(config)))}
@@ -106,13 +117,14 @@ export function ScenePhotoPanel({ canGenerate, templateFor, start, onZoom, clean
             <CleanupChoice value={cleanupOf(photo)} onChange={(value) => void patch(photo.id, { cleanup: value })} />
             <Textarea
               value={photo.hint ?? ''}
-              maxLength={300}
+              maxLength={DESCRIPTION_LIMIT.scene}
               rows={2}
               className="text-xs"
               aria-label={t('场景描述：{name}', { name: title })}
               placeholder={t('描述场景（可留空），如：砖墙旧仓库，木地板，右侧大窗')}
               onChange={(e) => void patch(photo.id, { hint: e.target.value })}
             />
+            {canDescribe && <DescribeButton busy={describing} filled={Boolean(photo.hint?.trim())} onClick={() => void describePhoto(photo)} />}
             <Button size="sm" variant="outline" disabled={photoSaved} onClick={() => { void saveScenes(apiConfig, [newScene(photo.id, title, photo.url, photo.hint)]) }}>
               {photoSaved ? <CheckIcon /> : <ImagePlusIcon />}{photoSaved ? t('已保存') : t('直接保存照片')}
             </Button>

@@ -15,6 +15,8 @@ interface Props {
   /** Unfinished jobs of this picture. */
   pending: JobState[]
   canGenerate: boolean
+  /** The description is being written; it belongs in the next proposals. */
+  describing?: boolean
   /** Description fields under the picture. */
   children: ReactNode
   addedLabel: string
@@ -28,7 +30,7 @@ interface Props {
 }
 
 /** One uploaded picture next to its proposals. */
-export function ProposalCard({ photo, wide, title, pending, canGenerate, children, addedLabel, addLabel, onPropose, onAdd, extra, onRemove, onZoom }: Props) {
+export function ProposalCard({ photo, wide, title, pending, canGenerate, describing, children, addedLabel, addLabel, onPropose, onAdd, extra, onRemove, onZoom }: Props) {
   const [selected, setSelected] = useState<string[]>([])
   const { proposals } = photo
   const tile = wide ? 'aspect-4/3' : 'aspect-3/4'
@@ -53,12 +55,12 @@ export function ProposalCard({ photo, wide, title, pending, canGenerate, childre
           {children}
           {proposals.length + pending.length > 0 ? (
             <div className="flex flex-wrap gap-1.5">
-              {MORE_PROPOSALS.map((n) => <Button key={n} size="sm" variant="outline" disabled={!canGenerate} onClick={() => onPropose(n)}><PlusIcon />{t('再生成 {n} 张', { n })}</Button>)}
+              {MORE_PROPOSALS.map((n) => <Button key={n} size="sm" variant="outline" disabled={!canGenerate || describing} onClick={() => onPropose(n)}><PlusIcon />{t('再生成 {n} 张', { n })}</Button>)}
             </div>
           ) : (
-            <Button size="sm" disabled={!canGenerate} onClick={() => onPropose(FIRST_PROPOSALS)}><SparklesIcon />{t('生成 {n} 张候选', { n: FIRST_PROPOSALS })}</Button>
+            <Button size="sm" disabled={!canGenerate || describing} onClick={() => onPropose(FIRST_PROPOSALS)}><SparklesIcon />{t('生成 {n} 张候选', { n: FIRST_PROPOSALS })}</Button>
           )}
-          <Button size="sm" variant="ghost" disabled={pending.length > 0} onClick={remove}><Trash2Icon />{t('移除照片')}</Button>
+          <Button size="sm" variant="ghost" disabled={pending.length > 0 || describing} onClick={remove}><Trash2Icon />{t('移除照片')}</Button>
         </div>
       </div>
 

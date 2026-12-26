@@ -9,12 +9,14 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { ANGLES } from '@/api/gallery'
 import { t, term } from '@/i18n'
 import { activeSet, addPoses, createSet, customPose, depthJob, FIRST_PROPOSALS, type PosePhoto, type Proposal, proposalJobs } from '@/lib/photoshoot'
+import { withDescription } from '@/lib/describe'
 import { type Angle, missingAngles, newMyPose } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { updateMyPoses, updatePhotoshoot, updatePosePhotos, useMyPoses, usePhotoshoot, usePosePhotos } from '@/store/photoshootStore'
-import { useSpaceModel, useSpaceWork } from '@/store/spaceWork'
+import { describe, isDescribing, useSpaceModel, useSpaceWork } from '@/store/spaceWork'
 import { useStudio } from '@/store/studioStore'
 import type { ApiConfig } from '@/types/gallery'
+import { DescribeButton } from './DescribeButton'
 import { MyPoses } from './MyPoses'
 import { PhotoDrop } from './PhotoDrop'
 import { PoseDescription } from './PoseDescription'
@@ -40,10 +42,13 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
   const { statesOf } = useQueue()
   const { apiConfig } = useStudio()
   const inSpace = useSpaceModel(apiConfig, 'body')
+  const canDescribe = useSpaceModel(apiConfig, 'words')
   const work = useSpaceWork()
   const set = activeSet(state)
   const untouched = photos.filter((photo) => !photo.proposals.length)
   const patch = (id: string, change: (photo: PosePhoto) => PosePhoto) => updatePosePhotos((list) => list.map((item) => (item.id === id ? change(item) : item)))
+
+  const describePhoto = (photo: PosePhoto) => describe(apiConfig, 'pose', photo, (words) => patch(photo.id, (item) => withDescription(item, words, photo.hint)))
 
   const addChosen = async (photo: PosePhoto, title: string, chosen: Proposal[]) => {
     const earlier = photo.proposals.filter((proposal) => proposal.added).length
@@ -102,7 +107,7 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
           </>
         }
       >
-        <PhotoDrop label={t('点击或拖入姿势照片，可多选')} fallbackName={t('照片姿势')} disabled={!loaded} onAdd={(photo) => updatePosePhotos((list) => [...list, photo])} />
+        <PhotoDrop label={t('点击或拖入姿势照片，可多选')} fallbackName={t('照片姿势')} disabled={!loaded} onAdd={async (photo) => { await updatePosePhotos((list) => [...list, photo]); void describePhoto(photo) }} />
         {photos.map((photo) => {
           const title = poseTitle(photo.hint, photo.name)
           const drawings = statesOf((target) => target.kind === 'proposal' && target.photoId === photo.id)
@@ -114,6 +119,7 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
               title={title}
               pending={pending}
               canGenerate={canGenerate}
+              describing={isDescribing(work, photo.id)}
               addedLabel={t('已加入')}
               addLabel={(n) => t('加入选组并生成深度图（{n}）', { n })}
               onPropose={(count) => propose(photo, count, drawings.length)}
@@ -122,7 +128,9 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
               onRemove={() => void updatePosePhotos((list) => list.filter((item) => item.id !== photo.id))}
               onZoom={onZoom}
             >
-              <PoseDescription name={title} value={photo.hint ?? ''} onChange={(hint) => void patch(photo.id, (item) => ({ ...item, hint }))} />
+              <PoseDescription name={title} value={photo.hint ?? ''} onChange={(hint) => void patch(photo.id, (item) => ({ ...item, hint }))}>
+                {canDescribe && <DescribeButton busy={isDescribing(work, photo.id)} filled={Boolean(photo.hint?.trim())} onClick={() => void describePhoto(photo)} />}
+              </PoseDescription>
               <Select value={photo.angle ?? ANGLES[0]} onValueChange={(angle) => void patch(photo.id, (item) => ({ ...item, angle: angle as Angle }))}>
                 <SelectTrigger size="sm" className="w-full min-w-0" aria-label={t('照片的镜头角度')}><SelectValue /></SelectTrigger>
                 <SelectContent>{ANGLES.map((angle) => <SelectItem key={angle} value={angle}>{t('照片角度：{angle}', { angle: term(angle) })}</SelectItem>)}</SelectContent>

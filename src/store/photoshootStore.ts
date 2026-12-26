@@ -59,10 +59,12 @@ export async function chooseAngle(pose: MyPose, angle: Angle, optionId: string) 
 }
 
 /** Groups keep a copy of their scene, so a change goes there too. */
-export async function editScene(id: string, change: Partial<Pick<SceneItem, 'name' | 'words' | 'space'>>) {
-  await updateMyScenes((list) => list.map((scene) => (scene.id === id ? { ...scene, ...change } : scene)))
+type SceneChange = Partial<Pick<SceneItem, 'name' | 'words' | 'space'>>
+export async function editScene(id: string, change: SceneChange | ((scene: SceneItem) => SceneChange)) {
+  const changed = (scene: SceneItem) => ({ ...scene, ...(typeof change === 'function' ? change(scene) : change) })
+  await updateMyScenes((list) => list.map((scene) => (scene.id === id ? changed(scene) : scene)))
   if (photoshoot.get().sets.some((set) => set.sceneImage?.id === id)) {
-    await updatePhotoshoot((state) => ({ ...state, sets: state.sets.map((set) => (set.sceneImage?.id === id ? { ...set, sceneImage: { ...set.sceneImage, ...change } } : set)) }))
+    await updatePhotoshoot((state) => ({ ...state, sets: state.sets.map((set) => (set.sceneImage?.id === id ? { ...set, sceneImage: changed(set.sceneImage) } : set)) }))
   }
 }
 export const setExtractPrompt = (key: string, text: string | null) => extractPrompts.update((state) => ({ ...state, [key]: text ?? undefined })).catch(reportFailure)

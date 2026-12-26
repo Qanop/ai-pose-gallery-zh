@@ -249,13 +249,12 @@ export function markSeen(state: PhotoshootState, setId: string, ids?: string[]):
 const scenePicture = (config: ApiConfig, set?: PoseSet | null) => (set?.sceneImage && takesScenePicture(config) ? set.sceneImage : undefined)
 
 /**
- * The measured scene a pose is placed in before the image model sees it. Views from above and below need another
- * camera than the one of the scene picture, and only one person can be read from a pose picture.
+ * The measured scene a pose is placed in before the image model sees it. Only one person can be read from a pose picture.
  */
 export function poseRoom(config: ApiConfig, set: PoseSet | null | undefined, pose: PoseItem): PoseItem['room'] {
   const scene = scenePicture(config, set)
   if (!scene?.space || set?.realSize === false || promptFamily(config) !== 'flux') return undefined
-  if (pose.角度 === '俯视' || pose.角度 === '仰视' || pose.id.startsWith('pair')) return undefined
+  if (pose.id.startsWith('pair')) return undefined
   return { id: scene.id, url: scene.url, space: scene.space, ...(set?.spot && { spot: set.spot }) }
 }
 

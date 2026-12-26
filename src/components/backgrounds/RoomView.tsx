@@ -5,6 +5,7 @@ import { t } from '@/i18n'
 import { toast } from '@/lib/notifications'
 import { patchSet, type PoseSet } from '@/lib/photoshoot'
 import { bestSpot, floorAt, project, type RoomSpace, type Spot } from '@/lib/room'
+import { isSteep } from '@/lib/roomCamera'
 import { updatePhotoshoot } from '@/store/photoshootStore'
 
 const PERSON = 1.7
@@ -63,7 +64,7 @@ export function RoomView({ set, url, name, space }: { set: PoseSet; url: string;
           <>
             <p className="text-xs text-muted-foreground">{t('镜头高 {eye} 米，地面延伸 {depth} 米，人物距镜头 {far} 米', { eye: space.eye.toFixed(1), depth: space.depth.toFixed(1), far: Math.hypot(spot.x, spot.z).toFixed(1) })}</p>
             <Button size="sm" variant="outline" disabled={!set.spot} onClick={() => change({ spot: undefined })}>{t('自动选择位置')}</Button>
-            {set.poses.some((pose) => pose.角度 === '俯视' || pose.角度 === '仰视') && <p className="text-xs text-amber-700 dark:text-amber-400">{t('俯视与仰视需要另一个镜头位置，这些姿势仍只把背景作为参考，大小可能不准。')}</p>}
+            {set.poses.some((pose) => isSteep(pose.角度)) && <p className="text-xs text-muted-foreground">{t('俯视与仰视会换一个镜头位置重画这个背景，照片中看不到的地方由图像模型补全。每个新视角约需半分钟。')}</p>}
           </>
         )}
       </div>

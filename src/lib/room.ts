@@ -22,14 +22,23 @@ export interface RoomSpace {
   free: [number, number][]
 }
 
-/** Positions of a GLB file with one mesh, as ComfyUI writes it. */
-export function glbPositions(file: ArrayBuffer): Float32Array {
+export interface RoomMesh { positions: Float32Array; triangles: Uint32Array }
+
+/** The surfaces of a GLB file with one mesh, as ComfyUI writes it. */
+export function readGlb(file: ArrayBuffer): RoomMesh {
   const view = new DataView(file)
   const length = view.getUint32(12, true)
   const json = JSON.parse(new TextDecoder().decode(new Uint8Array(file, 20, length)))
-  const accessor = json.accessors[json.meshes[0].primitives[0].attributes.POSITION]
-  const start = 20 + length + 8 + (json.bufferViews[accessor.bufferView].byteOffset ?? 0) + (accessor.byteOffset ?? 0)
-  return new Float32Array(file.slice(start, start + accessor.count * 12))
+  const { attributes, indices } = json.meshes[0].primitives[0]
+  const part = (id: number, size: number) => {
+    const accessor = json.accessors[id]
+    const start = 20 + length + 8 + (json.bufferViews[accessor.bufferView].byteOffset ?? 0) + (accessor.byteOffset ?? 0)
+    return file.slice(start, start + accessor.count * size)
+  }
+  const SHORT = 5123
+  const short = json.accessors[indices].componentType === SHORT
+  const corners = part(indices, short ? 2 : 4)
+  return { positions: new Float32Array(part(attributes.POSITION, 12)), triangles: short ? Uint32Array.from(new Uint16Array(corners)) : new Uint32Array(corners) }
 }
 
 /** Always the same sequence, so the same picture gives the same floor. */
@@ -157,19 +166,20 @@ export interface Placement {
   crop: { x: number; y: number; width: number; height: number }
 }
 
-/** Puts a body on the floor, turned to the camera as in its own picture, and chooses the part of the room to show. */
-export function placeBody(room: RoomSpace, body: BodyReading, spot: Spot): Placement {
-  const distance = Math.hypot(spot.x, spot.z)
+/** A camera of the room in the coordinates of a body that stands on `spot` and faces the camera of the scene picture. */
+export function seenFrom(body: BodyReading, spot: Spot, camera: BodyCamera): BodyCamera {
   const turn = Math.atan2(-spot.x, -spot.z)
   const [c, s] = [Math.cos(turn), Math.sin(turn)]
   // In its own picture the body is seen along z, so the line to the camera becomes the z axis.
   const toBody = ([x, y, z]: Vec3): Vec3 => [x * c - z * s, y, x * s + z * c]
   const middle: Vec3 = [(body.min[0] + body.max[0]) / 2, body.min[1], (body.min[2] + body.max[2]) / 2]
-  const camera: BodyCamera = {
-    eye: add(middle, [0, room.eye, distance]),
-    axes: roomAxes(room.up).map((axis) => toBody(axis)) as Mat3,
-    fov: (2 * Math.atan(room.height / 2 / room.focal) * 180) / Math.PI,
-  }
+  const [x, y, z] = camera.eye
+  return { eye: add(middle, toBody([x - spot.x, y, z - spot.z])), axes: camera.axes.map((axis) => toBody(axis)) as Mat3, fov: camera.fov }
+}
+
+/** Puts a body on the floor, turned to the camera as in its own picture, and chooses the part of the room to show. */
+export function placeBody(room: RoomSpace, body: BodyReading, spot: Spot): Placement {
+  const camera = seenFrom(body, spot, { eye: [0, room.eye, 0], axes: roomAxes(room.up), fov: (2 * Math.atan(room.height / 2 / room.focal) * 180) / Math.PI })
 
   // The corners of the box around the body, as the camera sees them.
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((n): [number, number] => {

@@ -1,28 +1,31 @@
 // Runs the 3D body workflow on ComfyUI: a picture goes in, the same body from any camera comes out.
 import {
-  type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, leanOnFloor, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody,
+  type BodyCamera, type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, leanOnFloor, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody,
 } from '@/lib/bodyCamera'
+import { cleanDescription, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow } from '@/lib/describe'
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
-import { loadImage } from '@/services/aiShared'
+import { FLUX2_KLEIN_SINGLE_IMAGE, loadImage } from '@/services/aiShared'
 import type { Angle } from '@/lib/poseAngles'
 import { poseImagePath } from '@/lib/recipeImages'
-import { bestSpot, glbPositions, measureRoom, placeBody, ROOM_LOADER, roomWorkflow, type RoomSpace } from '@/lib/room'
+import { bestSpot, measureRoom, placeBody, readGlb, ROOM_LOADER, type RoomMesh, roomWorkflow, type RoomSpace, seenFrom } from '@/lib/room'
+import { FILL_PROMPT, fillGaps, isSteep, knownPixels, type Pixels, redrawRoom, steepCamera } from '@/lib/roomCamera'
 import type { ApiConfig, PoseItem } from '@/types/gallery'
 
 const WAIT_MS = 5 * 60_000
 
-/** Whether this ComfyUI has a node together with its model file. Asked once per page visit when the answer is yes. */
+/** Whether this ComfyUI has a node, together with its model file when one is given. Asked once per page visit when the answer is yes. */
 const found = new Set<string>()
-export async function hasComfyModel(config: ApiConfig, { node, input, file }: { node: string; input: string; file: string }): Promise<boolean> {
+export async function hasComfyModel(config: ApiConfig, { node, input, file }: { node: string; input?: string; file?: string }): Promise<boolean> {
   if (config.activeProvider !== 'comfyui') return false
   const { baseUrl, apiKey } = config.providers.comfyui
   const key = `${baseUrl}|${node}|${file}`
   if (found.has(key)) return true
   try {
     const res = await comfyFetch(baseUrl, `/object_info/${node}`, {}, apiKey, 8000)
-    const spec = res.ok ? (await res.json())?.[node]?.input?.required?.[input] : undefined
+    const inputs = res.ok ? (await res.json())?.[node]?.input : undefined
+    const spec = input ? inputs?.required?.[input] : undefined
     const files: string[] = Array.isArray(spec?.[0]) ? spec[0] : spec?.[1]?.options ?? []
-    if (files.some((name) => name.split(/[\\/]/).pop() === file)) found.add(key)
+    if (file ? files.some((name) => name.split(/[\\/]/).pop() === file) : inputs) found.add(key)
   } catch { /* An offline ComfyUI is reported by the next request that needs it. */ }
   return found.has(key)
 }
@@ -56,6 +59,21 @@ export async function comfyFile(config: ApiConfig, file: { filename: string; sub
 
 export const uploadToComfy = (config: ApiConfig, src: string, prefix: string) =>
   uploadImageToComfy(config.providers.comfyui.baseUrl, src, prefix, config.providers.comfyui.apiKey)
+
+// --- Descriptions ----------------------------------------------------------------------------------------------
+
+export const canDescribe = async (config: ApiConfig) => (await hasComfyModel(config, DESCRIBE_LOADER)) && hasComfyModel(config, { node: DESCRIBE_NODE })
+
+/** What a pose, outfit or scene picture shows, as one line for its description field. */
+export async function describePicture(config: ApiConfig, url: string, kind: DescribeKind, language: DescribeLanguage): Promise<string> {
+  const image = await uploadToComfy(config, url, 'studio_words')
+  const outputs = await runComfyWorkflow(config, describeWorkflow(image, kind, language))
+  const words = cleanDescription(String(outputs.words?.text?.[0] ?? ''), kind, language === 'zh' ? '，' : ', ')
+  if (!words) throw new Error('[ComfyUI] no text')
+  return words
+}
+
+// --- Bodies ----------------------------------------------------------------------------------------------------
 
 async function renderAll(config: ApiConfig, image: string, tilt: number, renders: Record<string, BodyRender>): Promise<Record<string, string>> {
   const outputs = await runComfyWorkflow(config, bodyWorkflow(image, tilt, renders))
@@ -171,12 +189,16 @@ export async function bodyCards(config: ApiConfig, { image, body: { tilt } }: { 
 /** Real sizes need both: the space of the scene and the body of the pose. */
 export const canMeasureRooms = async (config: ApiConfig) => (await canReadBodies(config)) && hasComfyModel(config, ROOM_LOADER)
 
-export async function measureScene(config: ApiConfig, url: string): Promise<RoomSpace> {
-  const [image, { width, height }] = await Promise.all([uploadToComfy(config, url, 'studio_scene'), loadImage(url)])
+async function readScene(config: ApiConfig, image: string): Promise<RoomMesh> {
   const outputs = await runComfyWorkflow(config, roomWorkflow(image))
   const file = outputs.room?.['3d']?.[0]
   if (!file) throw new Error('[ComfyUI] no geometry')
-  const space = measureRoom(glbPositions(await (await comfyFile(config, file)).arrayBuffer()), width, height)
+  return readGlb(await (await comfyFile(config, file)).arrayBuffer())
+}
+
+export async function measureScene(config: ApiConfig, url: string): Promise<RoomSpace> {
+  const [image, { width, height }] = await Promise.all([uploadToComfy(config, url, 'studio_scene'), loadImage(url)])
+  const space = measureRoom((await readScene(config, image)).positions, width, height)
   if (!space) throw new Error('No floor found')
   return space
 }
@@ -185,6 +207,8 @@ export async function measureScene(config: ApiConfig, url: string): Promise<Room
 const bodies = new Map<string, Promise<{ image: string; body: BodyReading }>>()
 const placed = new Map<string, Promise<string>>()
 const uploads = new Map<string, Promise<string>>()
+const views = new Map<string, Promise<string>>()
+const meshes = new Map<string, Promise<RoomMesh>>()
 let preparing: Promise<unknown> = Promise.resolve()
 
 function remember<T>(map: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
@@ -198,17 +222,65 @@ function remember<T>(map: Map<string, Promise<T>>, key: string, make: () => Prom
 }
 
 const CARD_HEIGHT = 1200
+type PlacedIn = NonNullable<PoseItem['room']>
+
+const server = (config: ApiConfig) => config.providers.comfyui.baseUrl
+const roomKey = (config: ApiConfig, { id, url }: PlacedIn) => `${server(config)}|${id}|${url.length}`
+
+function bodyOf(config: ApiConfig, pose: PoseItem) {
+  const picture = poseImagePath(pose, false)
+  return remember(bodies, `${server(config)}|${picture}`, () => readBodyFrom(config, picture, photoTilt(pose.角度 as Angle)))
+}
+const sceneUpload = (config: ApiConfig, room: PlacedIn) => remember(uploads, roomKey(config, room), () => uploadToComfy(config, room.url, 'studio_scene'))
+const spotOf = ({ space, spot }: PlacedIn, { min, max }: BodyReading) => spot ?? bestSpot(space, max[1] - min[1], (max[2] - min[2]) / 2)
+
+function toUrl({ data, width, height }: Pixels): string {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  const image = canvas.getContext('2d')!.createImageData(width, height)
+  image.data.set(data)
+  canvas.getContext('2d')!.putImageData(image, 0, 0)
+  return canvas.toDataURL('image/png')
+}
+
+/** The scene from another camera, uploaded: drawn from the measured surfaces, and completed by FLUX.2. */
+function steepScene(config: ApiConfig, room: PlacedIn, camera: BodyCamera): Promise<string> {
+  const key = roomKey(config, room)
+  return remember(views, `${key}|${[...camera.eye, camera.fov].map((value) => value.toFixed(2))}`, async () => {
+    const mesh = await remember(meshes, key, async () => readScene(config, await sceneUpload(config, room)))
+    const seen = redrawRoom(mesh, await pixels(room.url), room.space, camera, CARD.width, CARD.height)
+    const image = await uploadToComfy(config, toUrl(fillGaps(seen, knownPixels(seen, 3))), 'studio_view')
+    const { workflow, defaults } = structuredClone(FLUX2_KLEIN_SINGLE_IMAGE)
+    workflow[defaults.poseNodeId].inputs.image = image
+    workflow[defaults.promptNodeId].inputs.text = FILL_PROMPT
+    const outputs = await runComfyWorkflow(config, workflow)
+    const file = Object.values(outputs).flatMap((output) => output?.images ?? [])[0]
+    if (!file) throw new Error('[ComfyUI] no image')
+    return uploadToComfy(config, await blobToDataUrl(await comfyFile(config, file)), 'studio_view')
+  })
+}
+
+function steepView(config: ApiConfig, pose: PoseItem, body: BodyReading) {
+  if (!isSteep(pose.角度)) return null
+  const camera = steepCamera(pose.room!.space, pose.角度, spotOf(pose.room!, body), body)
+  return { camera, scene: () => steepScene(config, pose.room!, camera) }
+}
 
 async function place(config: ApiConfig, pose: PoseItem): Promise<string> {
-  const { id, url, space, spot } = pose.room!
-  const picture = poseImagePath(pose, false)
-  const server = config.providers.comfyui.baseUrl
-  const { image, body } = await remember(bodies, `${server}|${picture}`, () => readBodyFrom(config, picture, photoTilt(pose.角度 as Angle)))
-  const background = await remember(uploads, `${server}|${id}|${url.length}`, () => uploadToComfy(config, url, 'studio_scene'))
-  const { camera, crop } = placeBody(space, body, spot ?? bestSpot(space, body.max[1] - body.min[1], (body.max[2] - body.min[2]) / 2))
+  const room = pose.room!
+  const { image, body } = await bodyOf(config, pose)
+  const spot = spotOf(room, body)
+  const steep = steepView(config, pose, body)
+  if (steep) {
+    const background = await steep.scene()
+    return (await renderAll(config, image, body.tilt, { view: { camera: seenFrom(body, spot, steep.camera), width: CARD.width, height: CARD.height, background } })).view
+  }
+  const background = await sceneUpload(config, room)
+  const { camera, crop } = placeBody(room.space, body, spot)
   // Large enough that the used part has the size of a pose card.
-  const zoom = Math.min(2.5, CARD_HEIGHT / (crop.height * space.height))
-  const width = Math.round((space.width * zoom) / 8) * 8, height = Math.round((space.height * zoom) / 8) * 8
+  const zoom = Math.min(2.5, CARD_HEIGHT / (crop.height * room.space.height))
+  const width = Math.round((room.space.width * zoom) / 8) * 8, height = Math.round((room.space.height * zoom) / 8) * 8
   const { view } = await renderAll(config, image, body.tilt, { view: { camera, width, height, background } })
   const canvas = document.createElement('canvas')
   canvas.width = CARD.width
@@ -217,12 +289,21 @@ async function place(config: ApiConfig, pose: PoseItem): Promise<string> {
   return canvas.toDataURL('image/png')
 }
 
-const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([poseImagePath(pose, false), room!.id, room!.url.length, room!.spot])
+const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([poseImagePath(pose, false), pose.角度, room!.id, room!.url.length, room!.spot])
 const placeOnce = (config: ApiConfig, pose: PoseItem) => remember(placed, `${config.providers.comfyui.baseUrl}|${placedKey(pose)}`, () => place(config, pose))
 
-/** Places all poses of a burst, one after another. A pose that fails reports it when its own shot starts. */
+/**
+ * Places all poses of a burst. All bodies come first, then the high and low views of the room, so ComfyUI changes its
+ * model as rarely as possible. A pose that fails reports it when its own shot starts.
+ */
 export function prepareRoomPoses(config: ApiConfig, poses: PoseItem[]) {
-  preparing = preparing.then(async () => { for (const pose of poses) await placeOnce(config, pose).catch(() => {}) })
+  preparing = preparing.then(async () => {
+    if (poses.some((pose) => isSteep(pose.角度))) {
+      for (const pose of poses) await bodyOf(config, pose).catch(() => {})
+      for (const pose of poses) await bodyOf(config, pose).then(({ body }) => steepView(config, pose, body)?.scene()).catch(() => {})
+    }
+    for (const pose of poses) await placeOnce(config, pose).catch(() => {})
+  })
 }
 
 /** The pose as a gray figure in its scene, at the size it really has there. */
