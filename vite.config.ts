@@ -143,8 +143,18 @@ function localAssetsAndProxyPlugin(): Plugin {
 }
 
 // 本地 ComfyUI 同源代理：浏览器请求 /comfy/* → ComfyUI（默认 Desktop 端口 8000）
-// 这样无需修改 ComfyUI 的 --enable-cors-header 白名单。可用环境变量 COMFYUI_URL 指定其他地址。
-const COMFYUI_URL = process.env.COMFYUI_URL || 'http://127.0.0.1:8000'
+// 这样无需修改 ComfyUI 的 --enable-cors-header 白名单。其他地址写在 dev.local.json（不进入 Git）或环境变量 COMFYUI_URL 中，后者优先。
+function localSettings(): { comfyuiUrl?: string; port?: number } {
+  const file = path.resolve(import.meta.dirname, 'dev.local.json')
+  if (!fs.existsSync(file)) return {}
+  try {
+    return JSON.parse(fs.readFileSync(file, 'utf8'))
+  } catch (error) {
+    throw new Error(`dev.local.json is not valid JSON: ${(error as Error).message}`)
+  }
+}
+const local = localSettings()
+const COMFYUI_URL = process.env.COMFYUI_URL || local.comfyuiUrl || 'http://127.0.0.1:8000'
 const comfyProxy = {
   '/comfy': {
     target: COMFYUI_URL,
@@ -184,7 +194,9 @@ export default defineConfig({
     },
   },
   server: {
-    port: 5173,
+    port: local.port ?? 5173,
+    // The browser keeps poses and shots per port, so a chosen port must not change silently.
+    strictPort: local.port !== undefined,
     proxy: comfyProxy,
   },
   preview: {

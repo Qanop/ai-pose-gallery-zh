@@ -70,6 +70,14 @@ ComfyUI 在局域网或 VPN 内的另一台电脑时同样走代理，页面里�
 COMFYUI_URL=http://<电脑地址>:8188 corepack pnpm dev
 ```
 
+不想每次输入地址时，在项目根目录新建 `dev.local.json`（已在 `.gitignore` 中），之后直接运行 `pnpm dev`；修改后需重启：
+
+```json
+{ "comfyuiUrl": "http://<电脑地址>:8188", "port": 5199 }
+```
+
+`port` 可省略（默认 5173）。浏览器按端口分别保存选组、姿势与成片，换端口后看不到之前的内容。
+
 直连（不经代理）时，ComfyUI 启动参数需要 `--enable-cors-header "<网页的来源>"`，该参数只能填一个来源。
 
 ## 显存与速度（RTX 4070 SUPER 12 GB / 32 GB 内存实测）

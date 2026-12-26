@@ -19,6 +19,8 @@ verify_failed.txt
 .workbuddy/
 .idea/
 .vscode/
+# 本机的 ComfyUI 地址与端口
+dev.local.json
 node_modules/
 .wrangler/
 .tanstack/
