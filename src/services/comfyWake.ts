@@ -19,16 +19,18 @@ export function onComfyAwake(listener: () => void) {
   return () => { awakeListeners.delete(listener) }
 }
 
-let configured: Promise<boolean> | undefined
-/** Whether the dev server knows how to wake the computer. */
-export async function canWakeComfy(baseUrl: string): Promise<boolean> {
-  if (!isProxied(baseUrl)) return false
-  configured ??= fetch(ENDPOINT).then((res) => res.json()).then((answer) => answer?.configured === true).catch(() => {
-    configured = undefined // Asked again next time: the dev server may only have been restarting.
-    return false
+interface ProxyInfo { configured?: boolean; target?: string }
+let info: Promise<ProxyInfo> | undefined
+/** Where the dev server sends /comfy, and whether it knows how to wake that computer. */
+export async function comfyProxyInfo(baseUrl: string): Promise<ProxyInfo> {
+  if (!isProxied(baseUrl)) return {}
+  info ??= fetch(ENDPOINT).then((res) => res.json()).catch(() => {
+    info = undefined // Asked again next time: the dev server may only have been restarting.
+    return {}
   })
-  return configured
+  return info
 }
+export const canWakeComfy = async (baseUrl: string) => (await comfyProxyInfo(baseUrl)).configured === true
 
 let waking: Promise<void> | null = null
 async function wake() {

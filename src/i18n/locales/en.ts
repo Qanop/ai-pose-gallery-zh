@@ -1360,6 +1360,7 @@ const dict: Record<string, string> = {
   "正在唤醒运行 ComfyUI 的电脑，最多需要一分钟…": "Waking the computer that runs ComfyUI. This can take up to a minute…",
   "电脑已唤醒，ComfyUI 已连接": "The computer is awake and ComfyUI is connected",
   "已发送唤醒信号，但 ComfyUI 没有响应。请确认：那台电脑接着电源和网线，本机连着同一个家庭网络，并且 ComfyUI 正在运行。": "The wake signal was sent, but ComfyUI does not answer. Check that the other computer has power and a network cable, that this computer is on the same home network, and that ComfyUI is running.",
+  "本站把 /comfy 转发到 {target}。要换电脑，请修改项目文件夹中的 dev.local.json，再重启 pnpm dev。": "This site forwards /comfy to {target}. To use another computer, change dev.local.json in the project folder and restart pnpm dev.",
   "默认棚拍背景": "Plain studio (default)",
   "选用场景：{name}": "Use scene: {name}",
   "当前的生图服务或工作流不能接收场景图，只会使用下面的文字与场景说明。": "The current image service or workflow cannot take a scene picture. Only the text below and the scene description are used.",

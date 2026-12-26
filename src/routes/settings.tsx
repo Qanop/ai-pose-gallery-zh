@@ -8,7 +8,7 @@ import {
   ScanSearchIcon,
   SparklesIcon,
 } from 'lucide-react'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { toast } from '@/lib/notifications'
 import { Field, Section } from '@/components/common/FormSection'
 import { PageHeader } from '@/components/common/PageHeader'
@@ -17,6 +17,7 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { detectComfyUi, PROVIDER_META } from '@/services/aiGenerator'
+import { comfyProxyInfo } from '@/services/comfyWake'
 import { useStudio } from '@/store/studioStore'
 import type { ImagePassMode, ImageProviderId } from '@/types/gallery'
 import { ComfyConnectionStatus } from '@/components/studio/ComfyConnectionStatus'
@@ -38,6 +39,15 @@ function SettingsPage() {
   const pid = apiConfig.activeProvider
   const meta = PROVIDER_META[pid]
   const pCfg = apiConfig.providers[pid]
+
+  // The field only says /comfy, so show which computer that is.
+  const [comfyTarget, setComfyTarget] = useState('')
+  const comfyBase = apiConfig.providers.comfyui.baseUrl
+  useEffect(() => {
+    let current = true
+    void comfyProxyInfo(comfyBase).then(({ target }) => { if (current) setComfyTarget(target ?? '') })
+    return () => { current = false }
+  }, [comfyBase])
 
   const handleDetectComfy = async () => {
     setTestingComfy(true)
@@ -147,7 +157,7 @@ function SettingsPage() {
           label={pid === 'comfyui' ? t('ComfyUI 地址 (Base URL)') : 'Base URL'}
           hint={
             pid === 'comfyui'
-              ? t('本地运行本站时填 /comfy（同源代理，无需改跨域设置）；直连时 ComfyUI 需加启动参数 --enable-cors-header "{origin}"。Desktop 版默认端口 8000，便携版 8188', { origin: typeof window !== 'undefined' ? window.location.origin : '*' })
+              ? comfyTarget ? t('本站把 /comfy 转发到 {target}。要换电脑，请修改项目文件夹中的 dev.local.json，再重启 pnpm dev。', { target: comfyTarget }) : t('本地运行本站时填 /comfy（同源代理，无需改跨域设置）；直连时 ComfyUI 需加启动参数 --enable-cors-header "{origin}"。Desktop 版默认端口 8000，便携版 8188', { origin: typeof window !== 'undefined' ? window.location.origin : '*' })
               : undefined
           }
         >

@@ -111,7 +111,7 @@ function localAssetsAndProxyPlugin(): Plugin {
       res.setHeader('Content-Type', 'application/json; charset=utf-8')
       res.end(JSON.stringify(body))
     }
-    if (req.method === 'GET') answer(200, { configured: Boolean(wakeSettings) })
+    if (req.method === 'GET') answer(200, { configured: Boolean(wakeSettings), target: new URL(COMFYUI_URL).origin })
     else if (req.method !== 'POST') answer(405, {})
     else if (!isOwnPage(req.headers)) answer(403, {})
     else answer(200, { state: await wakeComfy() })
