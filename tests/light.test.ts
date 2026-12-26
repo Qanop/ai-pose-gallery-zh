@@ -5,6 +5,8 @@ import { fitLight } from '../src/lib/lightFit'
 import { DEFAULT_LIGHT, faceBox, faceStops, isBounced, lightDifferences, lightGuide, lightPattern, type LightReading, lightWords, mainSide, readAnswers, SOURCES } from '../src/lib/lightSetup'
 import { applyEdit, type Edit, measureLook, NO_EDIT, scaleEdit, suggestEdit } from '../src/lib/photoLook'
 import { lightPlan, powerText } from '../src/lib/lightPlan'
+import { lightOptions } from '../src/components/light/lightOptions'
+import { lightBall } from '../src/lib/lightBall'
 import { LIGHT_PRESETS, lightPresets } from '../src/lib/lightPresets'
 import { relight } from '../src/lib/relight'
 import type { Pixels } from '../src/lib/roomCamera'
@@ -147,7 +149,7 @@ test('a light becomes words that name the sides of the picture and no lamp or wi
 test('every ready-made light has a picture and words of its own', () => {
   const presets = lightPresets()
   assert.equal(presets.length, LIGHT_PRESETS.length)
-  for (const { url, name } of presets) assert.ok(name && existsSync(new URL(`..${url}`, import.meta.url)), url)
+  for (const { url, face, name, effect } of presets) assert.ok(name && effect && [url, face].every((file) => existsSync(new URL(`..${file}`, import.meta.url))), url)
   assert.equal(new Set(presets.map(({ reading }) => lightWords(reading, 'en', true))).size, presets.length)
   assert.equal(lightPattern(presets.find(({ id }) => id === 'preset-sun')!.reading), 'bounced')
   assert.equal(lightPattern(presets.find(({ id }) => id === 'preset-rembrandt')!.reading), 'rembrandt')
@@ -176,4 +178,27 @@ test('the plan of a light names every lamp, the reflector and the camera', () =>
   assert.equal(rows('even').fill, undefined)
   assert.equal(powerText(-2), '比主光暗 2 档（约 1/4）')
   assert.equal(powerText(0.1), '与主光相同')
+})
+
+test('the gray ball shows from where the light comes and differs between all ready-made lights', () => {
+  const at = ({ data, width }: Pixels, u: number, v: number) => data[(Math.floor(v * width) * width + Math.floor(u * width)) * 4]
+  const show = (light: Partial<LightReading>) => lightBall({ ...DEFAULT_LIGHT, ...light }, 80)
+  const [left, right] = [show({ side: -90, hard: true, stops: 4 }), show({ side: 90, hard: true, stops: 4 })]
+  assert.ok(at(left, 0.25, 0.5) > at(left, 0.75, 0.5) + 60)
+  assert.ok(at(right, 0.75, 0.5) > at(right, 0.25, 0.5) + 60)
+  const above = show({ side: 0, height: 60 })
+  assert.ok(at(above, 0.5, 0.3) > at(above, 0.5, 0.78) + 30)
+  // Bright on both edges, dark in the middle.
+  const rim = lightBall(lightPresets().find(({ id }) => id === 'preset-rim')!.reading, 80)
+  assert.ok(Math.min(at(rim, 0.25, 0.3), at(rim, 0.75, 0.3)) > at(rim, 0.5, 0.5) + 20)
+  assert.equal(new Set(lightPresets().map(({ reading }) => lightBall(reading, 40).data.join())).size, LIGHT_PRESETS.length)
+})
+
+test('lights for the burst: ready-made, own, and one whose setup was deleted', () => {
+  const own = { id: 'a', name: '', url: 'data:a', reading: DEFAULT_LIGHT }
+  const list = lightOptions([own, { id: 'b', name: 'not read yet', url: 'data:b' }], { id: 'gone', name: 'Old', reading: DEFAULT_LIGHT })
+  assert.deepEqual(list.map(({ id }) => id), [...LIGHT_PRESETS.map((id) => `preset-${id}`), 'a', 'gone'])
+  assert.ok(list.every(({ name, effect }) => name && effect))
+  assert.equal(list.at(-1)!.url, undefined)
+  assert.equal(lightOptions([own], { id: 'a', name: '', reading: DEFAULT_LIGHT }).length, LIGHT_PRESETS.length + 1)
 })

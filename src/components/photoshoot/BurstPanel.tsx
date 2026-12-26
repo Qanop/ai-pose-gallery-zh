@@ -1,17 +1,17 @@
-import { CameraIcon, LoaderCircleIcon } from 'lucide-react'
+import { CameraIcon, ImagesIcon, LoaderCircleIcon } from 'lucide-react'
 import { isNsfwPose } from '@/api/gallery'
+import { Choice } from '@/components/common/Choice'
 import { Section } from '@/components/common/FormSection'
 import { Button } from '@/components/ui/button'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { t } from '@/i18n'
 import { type BurstBlocker, burstJobs, patchSet, type PoseSet, type Shot, SHOTS_PER_POSE } from '@/lib/photoshoot'
-import { canBeAdult, canSetAge, promptFamily } from '@/lib/shotPrompt'
 import { updatePhotoshoot } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { ApiConfig } from '@/types/gallery'
 import { batchIndex } from '@/lib/generationBatch'
 import { cn } from '@/lib/utils'
 import { QueueProblems, QueueStatus } from './QueueStatus'
+import { SetupSummary } from './SetupSummary'
 import type { StartJobs } from './useStartJobs'
 
 interface Props {
@@ -31,7 +31,7 @@ function useBurst({ set, shots, blockers, checking }: Pick<Props, 'set' | 'shots
   const missing = build(apiConfig, true)
   const references = blockers.filter((item) => item.kind === 'reference').map((item) => t(item.text))
   return {
-    build, all, missing,
+    poses, build, all, missing,
     blocked: blockers.length > 0 || Boolean(activeTask) || isGenerating || checking,
     /** What the user still has to choose. */
     needs: [references.length > 0 && t('还需要选择：{list}', { list: references.join(t('、')) }), !poses.length && t('还需要至少一个姿势')].filter((item) => item !== false),
@@ -78,7 +78,7 @@ export function BurstBar({ onShowShots, ...props }: Omit<Props, 'startError'> & 
 }
 
 export function BurstPanel({ set, shots, blockers, start, checking, startError }: Props) {
-  const { batch, recipe, apiConfig } = useStudio()
+  const { batch } = useStudio()
   const burst = useBurst({ set, shots, blockers, checking })
   const { build, all, missing } = burst
 
@@ -86,45 +86,8 @@ export function BurstPanel({ set, shots, blockers, start, checking, startError }
     <Section title={t('连拍')} desc={t('按选组顺序逐个姿势生成，每完成一张立即保存。')} className="@lg/section:grid-cols-1">
       {batch ? <QueueStatus /> : (
         <>
-          {set && (
-            <div className="flex flex-wrap items-center gap-2 text-sm">
-              <span>{t('每个姿势')}</span>
-              <Select value={String(set.shotsPerPose)} onValueChange={(value) => void updatePhotoshoot((state) => patchSet(state, set.id, { shotsPerPose: Number(value) }))}>
-                <SelectTrigger aria-label={t('每个姿势的张数')} className="bg-background"><SelectValue /></SelectTrigger>
-                <SelectContent>{SHOTS_PER_POSE.map((n) => <SelectItem key={n} value={String(n)}>{t('{n} 张', { n })}</SelectItem>)}</SelectContent>
-              </Select>
-            </div>
-          )}
-          {set && canSetAge(recipe) && (
-            <div className="grid gap-1.5 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <span>{t('模特年龄')}</span>
-                <Select value={set.age ?? 'young'} onValueChange={(value) => void updatePhotoshoot((state) => patchSet(state, set.id, { age: value === 'old' ? 'old' : undefined }))}>
-                  <SelectTrigger aria-label={t('模特年龄')} className="bg-background"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="young">{t('年轻（约 20 岁）')}</SelectItem>
-                    <SelectItem value="old">{t('年长（约 50 岁）')}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {set.prompts?.[promptFamily(apiConfig)] !== undefined && <p className="text-xs text-muted-foreground">{t('连拍提示词已手动修改，年龄设置不会生效。点提示词的「重置」即可恢复。')}</p>}
-            </div>
-          )}
-          {set && canBeAdult(apiConfig) && (
-            <div className="grid gap-1.5 text-sm">
-              <div className="flex flex-wrap items-center gap-2">
-                <span>{t('身材比例')}</span>
-                <Select value={set.body ?? 'adult'} onValueChange={(value) => void updatePhotoshoot((state) => patchSet(state, set.id, { body: value === 'drawing' ? 'drawing' : undefined }))}>
-                  <SelectTrigger aria-label={t('身材比例')} className="bg-background"><SelectValue /></SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="adult">{t('成人（约 160-175 cm）')}</SelectItem>
-                    <SelectItem value="drawing">{t('与白模一致')}</SelectItem>
-                  </SelectContent>
-                </Select>
-              </div>
-              {set.body !== 'drawing' && <p className="text-xs text-muted-foreground">{t('姿势图会先调整为成人比例：头更小，身形更修长。')}</p>}
-            </div>
-          )}
+          <SetupSummary set={set} poses={burst.poses} />
+          {set && <Choice icon={ImagesIcon} label={t('每个姿势拍几张')} value={set.shotsPerPose} options={SHOTS_PER_POSE.map((n) => ({ value: n, label: String(n) }))} onChange={(shotsPerPose) => void updatePhotoshoot((state) => patchSet(state, set.id, { shotsPerPose }))} />}
           <StartButton burst={burst} start={start} checking={checking} className="w-full" />
           {missing.length > 0 && missing.length < all.length && (
             <Button variant="outline" className="h-auto min-h-9 w-full whitespace-normal" disabled={burst.blocked} onClick={() => void start('shot', (config) => build(config, true))}>

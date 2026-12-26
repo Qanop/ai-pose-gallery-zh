@@ -4,6 +4,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { useFold } from '@/components/common/useFold'
 import { useImageZoom } from '@/components/common/useImageZoom'
 import { BurstBar, BurstPanel } from '@/components/photoshoot/BurstPanel'
+import { LightPanel } from '@/components/photoshoot/LightPanel'
 import { ModelPanel } from '@/components/photoshoot/ModelPanel'
 import { PromptPanel } from '@/components/photoshoot/PromptPanel'
 import { PoseSetPanel } from '@/components/photoshoot/PoseSetPanel'
@@ -79,9 +80,9 @@ function PhotoshootPage() {
       <PageHeader title={t('写真连拍')} description={t('选好模特、服装和一组姿势，一次连拍整组。')} />
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:grid-rows-[auto_1fr] lg:gap-x-6">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-8">
-          <ModelPanel />
+          <ModelPanel set={set} />
+          {set && <><ScenePanel set={set} onZoom={zoom.open} /><LightPanel set={set} /></>}
           <PoseSetPanel sets={state.sets} set={set} shots={shots} canShoot={canShoot} start={start} onZoom={zoom.open} />
-          {set && <ScenePanel set={set} onZoom={zoom.open} />}
         </div>
         <div ref={panel} className="min-w-0 lg:sticky lg:top-16 lg:col-span-4 lg:row-span-2 lg:self-start">
           <BurstPanel {...burst} startError={error} />

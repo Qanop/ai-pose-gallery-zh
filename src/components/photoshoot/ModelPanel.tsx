@@ -1,35 +1,44 @@
 import { Link } from '@tanstack/react-router'
-import { IdCardIcon, ScanLineIcon, ShirtIcon, UserRoundIcon, XIcon, type LucideIcon } from 'lucide-react'
+import { IdCardIcon, type LucideIcon, PersonStandingIcon, ScanLineIcon, ShirtIcon, UserRoundIcon, XIcon } from 'lucide-react'
+import { useState } from 'react'
+import { Choice } from '@/components/common/Choice'
 import { Section } from '@/components/common/FormSection'
+import { PickTile } from '@/components/common/PickTile'
 import { Button } from '@/components/ui/button'
 import { characterName, costumeName, portraitStyle, t } from '@/i18n'
+import { patchSet, type PoseSet } from '@/lib/photoshoot'
 import { referenceImageUrl } from '@/lib/recipeImages'
+import { canBeAdult, canSetAge, type ModelAge, promptFamily } from '@/lib/shotPrompt'
 import { cn } from '@/lib/utils'
-import { useMyOutfits } from '@/store/photoshootStore'
+import { updatePhotoshoot, useMyOutfits } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
+import { type ReferenceKind, ReferencePicker } from './ReferencePicker'
 
 interface SlotProps {
   icon: LucideIcon
   label: string
-  to: '/characters' | '/portraits' | '/costumes'
+  /** What the picture is used for. */
+  about: string
   empty: string
   name?: string
   image?: string
   wide?: boolean
+  onOpen: () => void
   onClear: () => void
 }
 
-function Slot({ icon: Icon, label, to, empty, name, image, wide, onClear }: SlotProps) {
+function Slot({ icon: Icon, label, about, empty, name, image, wide, onOpen, onClear }: SlotProps) {
   return (
-    <div className="flex min-w-0 items-center gap-3 rounded-xl bg-background p-2.5">
-      <Link to={to} aria-label={`${label}: ${name || empty}`} className={cn('flex h-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-muted text-muted-foreground transition hover:opacity-80', wide ? 'w-36' : 'w-18')}>
-        {image ? <img src={referenceImageUrl(image)} alt="" className="h-full w-full object-cover" /> : <Icon className="size-5" />}
-      </Link>
-      <div className="min-w-0 flex-1">
-        <div className="text-[11px] text-muted-foreground">{label}</div>
-        <div className={cn('line-clamp-2 text-sm font-medium', !name && 'text-muted-foreground')}>{name || empty}</div>
-        <div className="mt-1.5 flex gap-1">
-          <Button variant="outline" size="sm" asChild><Link to={to}>{name ? t('更换') : t('去选择')}</Link></Button>
+    <div className="flex min-w-0 gap-4 rounded-2xl bg-background p-3">
+      <button type="button" aria-label={`${label}: ${name || empty}`} onClick={onOpen} className={cn('flex shrink-0 items-center justify-center overflow-hidden rounded-xl bg-muted text-muted-foreground transition hover:opacity-85', wide ? 'aspect-3/2 w-1/2 max-w-80' : 'aspect-3/4 w-32 @2xl/section:w-36')}>
+        {image ? <img src={referenceImageUrl(image)} alt="" className={cn('h-full w-full', wide ? 'object-contain' : 'object-cover')} /> : <Icon className="size-8" />}
+      </button>
+      <div className="flex min-w-0 flex-1 flex-col gap-1 py-1">
+        <h3 className="flex items-center gap-1.5 text-sm font-semibold"><Icon className="size-4 text-muted-foreground" />{label}</h3>
+        <p className="text-xs text-muted-foreground">{about}</p>
+        <p className={cn('mt-1 line-clamp-3 text-sm [overflow-wrap:anywhere]', !name && 'text-muted-foreground')}>{name || empty}</p>
+        <div className="mt-auto flex gap-1 pt-2">
+          <Button variant={name ? 'outline' : 'default'} size="sm" onClick={onOpen}>{name ? t('更换') : t('去选择')}</Button>
           {name && <Button variant="ghost" size="icon-sm" aria-label={t('清除{label}', { label })} onClick={onClear}><XIcon /></Button>}
         </div>
       </div>
@@ -37,13 +46,19 @@ function Slot({ icon: Icon, label, to, empty, name, image, wide, onClear }: Slot
   )
 }
 
-export function ModelPanel() {
-  const { recipe, setRecipeMode, setCharacter, setPortrait, setCostume } = useStudio()
+export function ModelPanel({ set }: { set: PoseSet | null }) {
+  const { recipe, apiConfig, setRecipeMode, setCharacter, setPortrait, setCostume } = useStudio()
   const { state: outfits } = useMyOutfits()
+  const [picking, setPicking] = useState<ReferenceKind | null>(null)
   const isCharacter = recipe.mode === 'character'
+  const patch = (change: Partial<PoseSet>) => { if (set) void updatePhotoshoot((state) => patchSet(state, set.id, change)) }
+  const aged = set && canSetAge(recipe)
+  const shaped = set && canBeAdult(apiConfig)
   return (
     <Section
-      title={t('1. 模特与服装')}
+      id="shoot-model"
+      step={1}
+      title={t('模特与服装')}
       desc={t('整组写真共用这里的模特与服装，与合成台的配方同步。')}
       className="@lg/section:grid-cols-1"
       actions={
@@ -63,31 +78,52 @@ export function ModelPanel() {
         </div>
       }
     >
-      <div className="grid min-w-0 gap-2 @lg/section:grid-cols-2">
+      <div className="grid min-w-0 gap-3 @lg/section:grid-cols-2">
         {isCharacter ? (
-          <Slot icon={IdCardIcon} label={t('角色卡')} to="/characters" empty={t('未选择角色卡')} wide
-            name={recipe.character ? characterName(recipe.character) : undefined} image={recipe.character?.缩略图} onClear={() => setCharacter(null)} />
+          <div className="@lg/section:col-span-2">
+            <Slot icon={IdCardIcon} label={t('角色卡')} about={t('一张图同时决定脸与服装')} empty={t('未选择角色卡')} wide onOpen={() => setPicking('character')}
+              name={recipe.character ? characterName(recipe.character) : undefined} image={recipe.character?.缩略图} onClear={() => setCharacter(null)} />
+          </div>
         ) : (
           <>
-            <Slot icon={UserRoundIcon} label={t('人像')} to="/portraits" empty={t('未选择模特')}
+            <Slot icon={UserRoundIcon} label={t('模特')} about={t('脸、头发与肤色')} empty={t('未选择模特')} onOpen={() => setPicking('portrait')}
               name={recipe.portrait ? portraitStyle(recipe.portrait) : undefined} image={recipe.portrait?.缩略图} onClear={() => setPortrait(null)} />
-            <Slot icon={ShirtIcon} label={t('服装')} to="/costumes" empty={t('未选择服装（沿用人像中的服装）')}
+            <Slot icon={ShirtIcon} label={t('服装')} about={t('衣服、鞋与配饰')} empty={t('未选择服装（沿用人像中的服装）')} onOpen={() => setPicking('costume')}
               name={recipe.costume ? costumeName(recipe.costume) : undefined} image={recipe.costume?.缩略图} onClear={() => setCostume(null)} />
           </>
         )}
       </div>
       {!isCharacter && (
-        <div className="flex min-w-0 items-center gap-2 overflow-x-auto pb-1">
-          <span className="shrink-0 text-xs text-muted-foreground">{t('我的服装')}</span>
-          {outfits.map((outfit) => (
-            <button key={outfit.id} type="button" title={outfit.服装名称} aria-label={t('选用：{name}', { name: outfit.服装名称 })} aria-pressed={recipe.costume?.id === outfit.id} onClick={() => setCostume(outfit)}
-              className={cn('h-16 w-12 shrink-0 overflow-hidden rounded-lg bg-background ring-2 ring-inset transition', recipe.costume?.id === outfit.id ? 'ring-primary' : 'ring-transparent hover:ring-border')}>
-              <img src={outfit.缩略图} alt="" className="h-full w-full object-cover" />
-            </button>
-          ))}
-          <Button size="sm" variant="outline" className="shrink-0" asChild><Link to="/extractor" search={{ tab: 'outfits' }}><ScanLineIcon />{t('从图片提取')}</Link></Button>
+        <div className="grid min-w-0 gap-2">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-sm font-medium">{t('我的服装')}</h3>
+            <Button size="sm" variant="outline" asChild><Link to="/extractor" search={{ tab: 'outfits' }}><ScanLineIcon />{t('从图片提取')}</Link></Button>
+          </div>
+          {outfits.length > 0 && (
+            <div className="flex min-w-0 gap-3 overflow-x-auto pb-1">
+              {outfits.map((outfit) => (
+                <div key={outfit.id} className="w-24 shrink-0">
+                  <PickTile label={t('选用：{name}', { name: outfit.服装名称 })} name="" note={outfit.服装名称} picked={recipe.costume?.id === outfit.id} onPick={() => setCostume(outfit)} image={outfit.缩略图} aspect="aspect-3/4" />
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
+      {(aged || shaped) && (
+        <div className="grid min-w-0 gap-4 @lg/section:grid-cols-2">
+          {aged && (
+            <Choice<ModelAge> icon={UserRoundIcon} label={t('模特年龄')} value={set.age ?? 'young'} onChange={(age) => patch({ age: age === 'old' ? 'old' : undefined })}
+              hint={set.prompts?.[promptFamily(apiConfig)] !== undefined ? t('连拍提示词已手动修改，年龄设置不会生效。点提示词的「重置」即可恢复。') : undefined}
+              options={[{ value: 'young', label: t('年轻'), note: t('约 20 岁') }, { value: 'old', label: t('年长'), note: t('约 50 岁') }]} />
+          )}
+          {shaped && (
+            <Choice<'adult' | 'drawing'> icon={PersonStandingIcon} label={t('身材比例')} value={set.body ?? 'adult'} onChange={(body) => patch({ body: body === 'drawing' ? 'drawing' : undefined })}
+              options={[{ value: 'adult', label: t('成人'), note: '160-175 cm' }, { value: 'drawing', label: t('与白模一致'), note: t('头可能偏大') }]} />
+          )}
+        </div>
+      )}
+      {picking && <ReferencePicker key={picking} kind={picking} current={(picking === 'portrait' ? recipe.portrait : picking === 'costume' ? recipe.costume : recipe.character)?.id} onClose={() => setPicking(null)} />}
     </Section>
   )
 }

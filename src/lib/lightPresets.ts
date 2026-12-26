@@ -29,5 +29,28 @@ function presetName(id: PresetId): string {
   }
 }
 
-export const lightPresets = (): (LightSetup & { reading: LightReading })[] =>
-  LIGHT_PRESETS.map((id) => ({ id: `preset-${id}`, name: presetName(id), url: `/img/light/${id}.webp`, reading: { ...DEFAULT_LIGHT, ...READINGS[id] } }))
+/** What it looks like, in a few words. */
+function presetEffect(id: PresetId): string {
+  switch (id) {
+    case 'window': return t('自然柔和，脸的一侧有淡淡的阴影')
+    case 'sun': return t('头发发亮，画面温暖明亮')
+    case 'even': return t('几乎没有阴影，衣服颜色最准确')
+    case 'beauty': return t('皮肤平滑，鼻下与下巴有小片阴影')
+    case 'rembrandt': return t('房间昏暗，脸的一侧沉入阴影')
+    case 'side': return t('一半亮一半黑，对比最强')
+    case 'rim': return t('头发与肩膀有亮边，正面偏暗')
+    case 'flash': return t('像随手拍的快照，身后有清晰的影子')
+  }
+}
+
+export interface LightPreset extends LightSetup {
+  reading: LightReading
+  /** The same picture, only head and shoulders: that is where lights differ. */
+  face: string
+  effect: string
+}
+
+const FULL = Object.fromEntries(LIGHT_PRESETS.map((id) => [id, { ...DEFAULT_LIGHT, ...READINGS[id] }])) as Record<PresetId, LightReading>
+
+export const lightPresets = (): LightPreset[] =>
+  LIGHT_PRESETS.map((id) => ({ id: `preset-${id}`, name: presetName(id), effect: presetEffect(id), url: `/img/light/${id}.webp`, face: `/img/light/${id}-face.webp`, reading: FULL[id] }))

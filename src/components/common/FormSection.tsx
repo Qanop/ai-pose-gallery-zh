@@ -10,11 +10,11 @@ export interface Fold {
 }
 
 // 设置页的分组卡片
-export function Section({ title, desc, actions, fold, children, className }: { title: string; desc?: string; actions?: ReactNode; fold?: Fold; children: ReactNode; className?: string }) {
+export function Section({ id, step, title, desc, actions, fold, children, className }: { id?: string; /** Its place in a series of steps. */ step?: number; title: string; desc?: string; actions?: ReactNode; fold?: Fold; children: ReactNode; className?: string }) {
   const closed = fold !== undefined && !fold.open
   const text = closed ? fold.summary : desc
   return (
-    <section className="@container/section min-w-0 rounded-[22px] bg-muted p-4 sm:p-6">
+    <section id={id} className="@container/section min-w-0 scroll-mt-16 rounded-[22px] bg-muted p-4 sm:p-6">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0 [overflow-wrap:anywhere]">
           <h2 className="text-base font-semibold">
@@ -22,7 +22,9 @@ export function Section({ title, desc, actions, fold, children, className }: { t
               <button type="button" aria-expanded={fold.open} onClick={fold.onToggle} className="-my-2 flex min-h-11 items-center gap-2 py-2 text-left">
                 <ChevronDownIcon className={cn('size-4 shrink-0 transition-transform motion-reduce:transition-none', closed && '-rotate-90')} />{title}
               </button>
-            ) : title}
+            ) : step === undefined ? title : (
+              <span className="flex items-center gap-2.5"><span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-primary text-xs font-bold text-primary-foreground tabular-nums">{step}</span>{title}</span>
+            )}
           </h2>
           {text && <p className="mt-1 text-sm text-muted-foreground">{text}</p>}
         </div>
