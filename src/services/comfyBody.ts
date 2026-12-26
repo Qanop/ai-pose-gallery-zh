@@ -4,7 +4,7 @@ import {
 } from '@/lib/bodyCamera'
 import { cleanDescription, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow, lookWorkflow, posePhotoWorkflow } from '@/lib/describe'
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
-import { canWakeComfy, wakeComfy } from '@/services/comfyWake'
+import { canWakeComfy, COMFY_SEEN_KEY, wakeComfy } from '@/services/comfyWake'
 import { FLUX2_KLEIN_SINGLE_IMAGE, loadImage } from '@/services/aiShared'
 import type { HeadSpot } from '@/lib/framing'
 import { framePicture, type PosePicture } from '@/lib/poseImage'
@@ -24,8 +24,7 @@ const WAIT_MS = 5 * 60_000
 /** Whether this ComfyUI has a node, together with its model file when one is given. Asked once per page visit when the answer is yes. */
 const found = new Set<string>()
 /** What was found on earlier visits. A sleeping ComfyUI that can be woken still has it. */
-const SEEN_KEY = 'comfy-models-seen'
-const seenBefore = (): string[] => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') } catch { return [] } }
+const seenBefore = (): string[] => { try { return JSON.parse(localStorage.getItem(COMFY_SEEN_KEY) ?? '[]') } catch { return [] } }
 export async function hasComfyModel(config: ApiConfig, { node, input, file }: { node: string; input?: string; file?: string }): Promise<boolean> {
   if (config.activeProvider !== 'comfyui') return false
   const { baseUrl, apiKey } = config.providers.comfyui
@@ -38,7 +37,7 @@ export async function hasComfyModel(config: ApiConfig, { node, input, file }: { 
     const files: string[] = Array.isArray(spec?.[0]) ? spec[0] : spec?.[1]?.options ?? []
     if (file ? files.some((name) => name.split(/[\\/]/).pop() === file) : inputs) {
       found.add(key)
-      try { localStorage.setItem(SEEN_KEY, JSON.stringify([...new Set([...seenBefore(), key])])) } catch { /* Only a shortcut. */ }
+      try { localStorage.setItem(COMFY_SEEN_KEY, JSON.stringify([...new Set([...seenBefore(), key])])) } catch { /* Only a shortcut. */ }
     }
   } catch {
     // An offline ComfyUI is reported by the next request that needs it.

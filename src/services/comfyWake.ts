@@ -4,6 +4,8 @@ import { t } from '@/i18n'
 import { toast } from '@/lib/notifications'
 import { normalizeComfyBase } from '@/services/aiShared'
 
+/** Where the browser remembers which models ComfyUI has. */
+export const COMFY_SEEN_KEY = 'comfy-models-seen'
 const ENDPOINT = '/api/comfy-wake'
 const TOAST_ID = 'comfy-wake'
 const isProxied = (baseUrl: string) => normalizeComfyBase(baseUrl) === '/comfy'

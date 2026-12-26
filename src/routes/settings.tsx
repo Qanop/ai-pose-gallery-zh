@@ -20,6 +20,7 @@ import { detectComfyUi, PROVIDER_META } from '@/services/aiGenerator'
 import { comfyProxyInfo } from '@/services/comfyWake'
 import { useStudio } from '@/store/studioStore'
 import type { ImagePassMode, ImageProviderId } from '@/types/gallery'
+import { ComfyComputers } from '@/components/studio/ComfyComputers'
 import { ComfyConnectionStatus } from '@/components/studio/ComfyConnectionStatus'
 import { COMFY_CONNECTION_LABELS } from '@/store/useComfyConnection'
 import { t } from '@/i18n'
@@ -116,6 +117,7 @@ function SettingsPage() {
       </div>
 
       {pid === 'comfyui' && <ComfyConnectionStatus />}
+      {comfyTarget && pid === 'comfyui' && <ComfyComputers />}
 
       {/* 当前厂商连接配置 */}
       <Section
@@ -157,7 +159,7 @@ function SettingsPage() {
           label={pid === 'comfyui' ? t('ComfyUI 地址 (Base URL)') : 'Base URL'}
           hint={
             pid === 'comfyui'
-              ? comfyTarget ? t('本站把 /comfy 转发到 {target}。要换电脑，请修改项目文件夹中的 dev.local.json，再重启 pnpm dev。', { target: comfyTarget }) : t('本地运行本站时填 /comfy（同源代理，无需改跨域设置）；直连时 ComfyUI 需加启动参数 --enable-cors-header "{origin}"。Desktop 版默认端口 8000，便携版 8188', { origin: typeof window !== 'undefined' ? window.location.origin : '*' })
+              ? comfyTarget ? t('保持 /comfy 即可：本站把它转发到 {target}。换电脑请用上方的列表。', { target: comfyTarget }) : t('本地运行本站时填 /comfy（同源代理，无需改跨域设置）；直连时 ComfyUI 需加启动参数 --enable-cors-header "{origin}"。Desktop 版默认端口 8000，便携版 8188', { origin: typeof window !== 'undefined' ? window.location.origin : '*' })
               : undefined
           }
         >
