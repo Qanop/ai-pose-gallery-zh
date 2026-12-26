@@ -1,4 +1,5 @@
 // Own poses with the five camera angles of the pose library: one angle comes from the photo, the others are generated.
+import type { Joints } from '@/lib/bodyFigure'
 import { ANGLES } from '@/api/gallery'
 import { customPose, type GenerationJob, MANNEQUIN_STYLE_IMAGE, type PhotoAspect, type PhotoshootState, type Proposal, proposalConfig, subjectRecipe } from '@/lib/photoshoot'
 import { fillSlots, POSE_SLOT, type PromptFamily, promptFamily } from '@/lib/shotPrompt'
@@ -21,6 +22,8 @@ export interface MyPose {
   own: Angle
   /** The other views are made from the photo: a photo shows how far limbs reach, a line drawing does not. */
   photo: string
+  /** Joints of a figure that is drawn instead of the 3D body. */
+  figure?: Joints
   angles: Partial<Record<Angle, AngleOptions>>
 }
 
@@ -114,7 +117,7 @@ export const chosenImage = (pose: MyPose, angle: Angle) => {
 export function newMyPose(proposal: Proposal, name: string, description: string, photo: { url: string; aspect: PhotoAspect; angle?: Angle }): MyPose {
   const own = photo.angle ?? '正面'
   const image = { id: proposal.id, url: proposal.url, depth: proposal.depth }
-  return { id: proposal.id, name, description, aspect: photo.aspect, own, photo: photo.url, angles: { [own]: { options: [image], chosen: image.id } } }
+  return { id: proposal.id, name, description, aspect: photo.aspect, own, photo: photo.url, ...(proposal.figure && { figure: proposal.figure }), angles: { [own]: { options: [image], chosen: image.id } } }
 }
 
 /** Jobs for one angle. Every option is made a little differently, so they are real alternatives. */
@@ -148,7 +151,7 @@ export const anglePoseId = (pose: MyPose, angle: Angle) => (angle === pose.own ?
 export function anglePoses(pose: MyPose, angles: readonly Angle[] = ANGLES): PoseItem[] {
   return angles.flatMap((angle) => {
     const image = chosenImage(pose, angle)
-    return image ? [{ ...customPose(anglePoseId(pose, angle), pose.name, image.url, pose.description, image.depth), 角度: angle }] : []
+    return image ? [{ ...customPose(anglePoseId(pose, angle), pose.name, image.url, pose.description, image.depth, image.id === pose.id ? pose.figure : undefined), 角度: angle }] : []
   })
 }
 
@@ -157,6 +160,6 @@ export function replacePoseImage(state: PhotoshootState, poseId: string, url: st
   if (!state.sets.some((set) => set.poses.some((pose) => pose.id === poseId))) return state
   return {
     ...state,
-    sets: state.sets.map((set) => ({ ...set, poses: set.poses.map((pose) => (pose.id === poseId ? { ...pose, 原图: url, 缩略图: url, 深度图: depth, fromBody: depth !== undefined, useDepth: Boolean(depth && pose.useDepth) } : pose)) })),
+    sets: state.sets.map((set) => ({ ...set, poses: set.poses.map((pose) => (pose.id === poseId ? { ...pose, 原图: url, 缩略图: url, 深度图: depth, fromBody: depth !== undefined, figure: undefined, useDepth: Boolean(depth && pose.useDepth) } : pose)) })),
   }
 }

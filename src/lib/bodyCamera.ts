@@ -72,6 +72,10 @@ const METERS_PER_PIXEL = (2 * PROBE.distance * Math.tan(rad(PROBE.fov / 2))) / P
 /** From so far away perspective hardly matters, so positions can be read from the picture. */
 export const PROBE_CAMERAS = { front: orbit([0, 0, 0], 0, 0, PROBE.distance, PROBE.fov), side: orbit([0, 0, 0], 90, 0, PROBE.distance, PROBE.fov) }
 
+/** Where something is, from its places in the front and the side view. */
+export const probePoint = (front: [number, number], side: [number, number]): Vec3 =>
+  [(front[0] - PROBE.width / 2) * METERS_PER_PIXEL, (PROBE.height / 2 - front[1]) * METERS_PER_PIXEL, -(side[0] - PROBE.width / 2) * METERS_PER_PIXEL]
+
 export interface Dots { shoulderR?: [number, number]; shoulderL?: [number, number]; hipR?: [number, number]; hipL?: [number, number] }
 export interface PixelBox { left: number; top: number; right: number; bottom: number }
 

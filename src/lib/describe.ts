@@ -40,14 +40,25 @@ const VARIED = {
   'sampling_mode.repetition_penalty': 1.1, 'sampling_mode.presence_penalty': 0, 'sampling_mode.seed': 1,
 }
 
+export const FACE_QUESTION = 'Give the bounding box of the face (from hairline to chin) of the main person as JSON: {"bbox_2d": [x1, y1, x2, y2]}. Only the JSON. If there is no face, answer none.'
 const CUT_QUESTION = 'Where are the feet of the main person: inside this picture, or outside it? Answer only inside or outside.'
 
-/** A photo that ends at the knees gives a 3D body with invented legs. */
-export const cutLegsWorkflow = (image: string) => {
-  const workflow = describeWorkflow(image, 'pose', 'en')
-  Object.assign(workflow.answer.inputs, { max_length: 8, prompt: CUT_QUESTION })
-  return workflow
+/** The model only sees the eyes well enough on an enlarged face, and mixes up left and right when it is asked for the side. */
+const LOOK_QUESTION = 'Is this person looking straight into the camera? Answer only yes or no.'
+
+const askWorkflow = (image: string, questions: Record<string, string>) => {
+  const { answer, words, ...rest } = describeWorkflow(image, 'pose', 'en')
+  return {
+    ...rest,
+    ...Object.fromEntries(Object.entries(questions).flatMap(([name, prompt]) => [
+      [`ask-${name}`, { ...answer, inputs: { ...answer.inputs, max_length: 60, prompt } }],
+      [name, { ...words, inputs: { source: [`ask-${name}`, 0] } }],
+    ])),
+  }
 }
+/** Does the photo end above the feet, and where is the face? */
+export const posePhotoWorkflow = (image: string) => askWorkflow(image, { feet: CUT_QUESTION, face: FACE_QUESTION })
+export const lookWorkflow = (face: string) => askWorkflow(face, { look: LOOK_QUESTION })
 
 export const describeWorkflow = (image: string, kind: DescribeKind, language: DescribeLanguage) => ({
   model: { class_type: DESCRIBE_LOADER.node, inputs: { clip_name: DESCRIBE_LOADER.file, type: 'stable_diffusion', device: 'default' } },

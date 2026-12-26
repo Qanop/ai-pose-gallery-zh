@@ -1,3 +1,4 @@
+import type { Joints } from '@/lib/bodyFigure'
 import type { RoomSpace, Spot } from '@/lib/room'
 
 export interface PoseItem {
@@ -13,6 +14,8 @@ export interface PoseItem {
   adultBody?: boolean
   /** Drawn from a 3D body, so the proportions are right already. */
   fromBody?: boolean
+  /** Joints of a figure that is drawn instead of a 3D body, when the photo alone was not enough. */
+  figure?: Joints
   /** Shots only: the measured scene in which the pose is placed at its real size, see roomPoseImage(). */
   room?: { id: string; url: string; space: RoomSpace; spot?: Spot }
   id: string

@@ -11,7 +11,7 @@ import en from '../src/i18n/locales/en'
 import th from '../src/i18n/locales/th'
 import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose } from '../src/lib/poseDescription'
 import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
-import { cleanDescription, cutLegsWorkflow, DESCRIBE_LOADER, describeLanguage, describeWorkflow, withDescription } from '../src/lib/describe'
+import { cleanDescription, DESCRIBE_LOADER, describeLanguage, describeWorkflow, lookWorkflow, posePhotoWorkflow, withDescription } from '../src/lib/describe'
 import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
 import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAngles, newMyPose, replacePoseImage } from '../src/lib/poseAngles'
 import { angleCamera, bodyWorkflow, facing, leanOnFloor, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
@@ -769,9 +769,8 @@ test('choosing a body position replaces the automatic one', () => {
 })
 
 test('a photo that ends above the feet gets shaded whole figures', () => {
-  const { answer } = cutLegsWorkflow('a.png')
-  assert.match(answer.inputs.prompt, /feet of the main person/)
-  assert.ok(answer.inputs.max_length < 20)
+  const checks = JSON.parse(JSON.stringify({ ...posePhotoWorkflow('a.png'), ...lookWorkflow('b.png') }))
+  for (const [name, question] of [['feet', /feet of the main person/], ['face', /bounding box of the face/], ['look', /into the camera/]] as const) assert.match(checks[checks[name].inputs.source[0]].inputs.prompt, question)
   assert.match(describeWorkflow('a.png', 'pose', 'en').answer.inputs.prompt, /body pose/, 'the description keeps its own question')
 
   const photo: PosePhoto = { id: 'p', name: 'Photo', url: 'data:image/png;base64,AA==', aspect: '3:4', proposals: [], hint: 'sitting on the floor' }

@@ -1,4 +1,5 @@
 // Pure photoshoot logic: pose groups, burst jobs and photo-to-mannequin proposals. No network, no storage.
+import type { Joints, Look } from '@/lib/bodyFigure'
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
@@ -86,6 +87,8 @@ export interface Proposal {
   added?: boolean
   /** The depth map of a pose that was drawn from a 3D body. */
   depth?: string
+  /** Joints of a figure that is drawn instead of the 3D body. */
+  figure?: Joints
 }
 
 /** An uploaded picture and what was extracted from it. */
@@ -104,7 +107,18 @@ export interface PosePhoto extends SourcePhoto {
   angle?: Angle
   /** The legs end at the edge of the photo, so a 3D body would invent them. */
   cut?: boolean
+  /** The person does not look into the camera. */
+  away?: boolean
+  /** Where the person looks, chosen by hand. */
+  look?: Look
+  /** The description as it was written automatically; measured words may only replace this one. */
+  auto?: string
+  /** Directions seen from the camera of the photo, measured on the 3D body. Wrong for every other angle. */
+  sides?: string
 }
+
+/** Everything known about the pose, for pictures from the camera of the photo. */
+export const photoPoseText = ({ hint = '', sides = '' }: PosePhoto) => [hint.trim(), sides].filter(Boolean).join(/[\u4e00-\u9fff]/.test(hint || sides) ? '，' : ', ')
 
 /** Where a finished image goes. Stored with the active task, so a resumed task still finds its place. */
 export type JobTarget =
@@ -467,7 +481,7 @@ export function proposalJobs(photo: PosePhoto, count: number, config: ApiConfig,
     label: photo.name,
     recipe: subjectRecipe(photo.url, family === 'flux' ? undefined : MANNEQUIN_STYLE_IMAGE),
     // Continue through the focus list when more proposals are requested for the same photo.
-    prompt: mannequinPrompt(template ?? (photo.cut && family === 'flux' ? WHOLE_BODY_TEMPLATE : mannequinTemplate(family)), family, photo.proposals.length + queued + i, photo.hint),
+    prompt: mannequinPrompt(template ?? (photo.cut && family === 'flux' ? WHOLE_BODY_TEMPLATE : mannequinTemplate(family)), family, photo.proposals.length + queued + i, photoPoseText(photo)),
     config: proposalConfig(config, photo.aspect),
     target: { kind: 'proposal', photoId: photo.id },
   }))
@@ -487,9 +501,9 @@ export function depthJob(setId: string, pose: PoseItem, aspect: PhotoAspect, con
 /** Name and description of a photo pose always change together. */
 export const describePose = (description: string, fallback: string) => ({ 姿势说明: description, 姿势名称: poseTitle(description, fallback) })
 
-export function customPose(id: string, name: string, url: string, description = '', depth?: string): PoseItem {
+export function customPose(id: string, name: string, url: string, description = '', depth?: string, figure?: Joints): PoseItem {
   return {
     id, source: 'custom', 体系: CUSTOM_POSE_SYSTEM, 姿势编号: '', 分类: CUSTOM_POSE_SYSTEM, 姿势名称: name, 角度: '',
-    缩略图: url, 原图: url, 检索: name, 姿势说明: description, useDepth: false, ...(depth && { 深度图: depth, fromBody: true }),
+    缩略图: url, 原图: url, 检索: name, 姿势说明: description, useDepth: false, ...(depth && { 深度图: depth, fromBody: true }), ...(figure && { figure }),
   }
 }

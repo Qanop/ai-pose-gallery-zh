@@ -8,7 +8,8 @@ import { Button } from '@/components/ui/button'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ANGLES } from '@/api/gallery'
 import { t, term } from '@/i18n'
-import { activeSet, addPoses, createSet, customPose, depthJob, FIRST_PROPOSALS, type PosePhoto, type Proposal, proposalJobs } from '@/lib/photoshoot'
+import { activeSet, addPoses, createSet, customPose, depthJob, FIRST_PROPOSALS, photoPoseText, type PosePhoto, type Proposal, proposalJobs } from '@/lib/photoshoot'
+import { type Look, LOOKS } from '@/lib/bodyFigure'
 import { withDescription } from '@/lib/describe'
 import { type Angle, missingAngles, newMyPose } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
@@ -23,6 +24,19 @@ import { PoseDescription } from './PoseDescription'
 import { ProposalCard } from './ProposalCard'
 import { drawAngles, drawPhotoPose } from './bodyAngles'
 import { queueAngles } from './queueAngles'
+
+/** On these, legs outside the photo can be anywhere. */
+const LOW_POSE = /kneel|squat|crouch|\blying|跪|蹲|躺|趴|卧/i
+
+function lookText(look: Look): string {
+  switch (look) {
+    case 'camera': return t('视线：看镜头')
+    case 'left': return t('视线：看向画面左侧')
+    case 'right': return t('视线：看向画面右侧')
+    case 'up': return t('视线：向上看')
+    case 'down': return t('视线：向下看')
+  }
+}
 
 export interface ExtractPanelProps {
   canGenerate: boolean
@@ -49,16 +63,16 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
   const patch = (id: string, change: (photo: PosePhoto) => PosePhoto) => updatePosePhotos((list) => list.map((item) => (item.id === id ? change(item) : item)))
 
   const describePhoto = (photo: PosePhoto) => describe(apiConfig, 'pose', photo, async (words) => {
-    const { legsAreCut } = await spaceService()
-    const cut = await legsAreCut(apiConfig, photo.url).catch(() => false)
-    await patch(photo.id, (item) => ({ ...withDescription(item, words, photo.hint), cut }))
+    const { checkPosePhoto } = await spaceService()
+    const checked = await checkPosePhoto(apiConfig, photo.url).catch(() => ({}))
+    await patch(photo.id, (item) => ({ ...withDescription(item, words, photo.hint), ...checked, auto: words, sides: undefined }))
   })
 
   const addChosen = async (photo: PosePhoto, title: string, chosen: Proposal[]) => {
     const earlier = photo.proposals.filter((proposal) => proposal.added).length
     const poses = chosen.map((proposal, i) => {
       const number = earlier + i + 1
-      return customPose(proposal.id, number === 1 ? title : `${title} ${number}`, proposal.url, photo.hint, proposal.depth)
+      return customPose(proposal.id, number === 1 ? title : `${title} ${number}`, proposal.url, photoPoseText(photo), proposal.depth, proposal.figure)
     })
     let setId = ''
     await updatePhotoshoot((current) => {
@@ -81,11 +95,12 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
   }
 
   /** The 3D body is the closest to a photo that shows the whole body, so it comes first and once; drawings fill up the rest. */
-  const propose = (photo: PosePhoto, count: number, offset: number) => {
-    const body = inSpace && !photo.cut && !photo.proposals.some((proposal) => proposal.depth)
-    if (body) void drawPhotoPose(apiConfig, photo)
-    const drawings = count - (body ? 1 : 0)
-    if (drawings > 0) void start('pose', (config) => proposalJobs(photo, drawings, config, offset, templateFor(config)))
+  const propose = async (photo: PosePhoto, count: number, offset: number) => {
+    const wanted = inSpace && !(photo.cut && LOW_POSE.test(photo.hint ?? '')) && (!photo.proposals.some((proposal) => proposal.depth) || (!photo.sides && Boolean(photo.cut || photo.look)))
+    // The drawings wait for it, because it also measures where head and legs point.
+    const measured = wanted ? await drawPhotoPose(apiConfig, photo) : null
+    const drawings = count - (measured ? 1 : 0)
+    if (drawings > 0) void start('pose', (config) => proposalJobs(measured ?? photo, drawings, config, offset, templateFor(config)))
   }
 
   return (
@@ -126,7 +141,7 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
               describing={isDescribing(work, photo.id)}
               addedLabel={t('已加入')}
               addLabel={(n) => t('加入选组并生成深度图（{n}）', { n })}
-              onPropose={(count) => propose(photo, count, drawings.length)}
+              onPropose={(count) => void propose(photo, count, drawings.length)}
               onAdd={(chosen) => void addChosen(photo, title, chosen)}
               extra={{ label: (n) => (n && !inSpace ? t('生成 5 个角度（{n} 次请求）', { n: n * (ANGLES.length - 1) }) : t('生成 5 个角度')), missing: inSpace || photo.hint?.trim() ? undefined : t('请先描述姿势（至少选择身体姿势），否则转动角度时人物会站起来。'), done: (proposal) => myPoses.some((pose) => pose.id === proposal.id), onClick: (chosen) => void makeAngles(photo, title, chosen) }}
               onRemove={() => void updatePosePhotos((list) => list.filter((item) => item.id !== photo.id))}
@@ -135,7 +150,14 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
               <PoseDescription name={title} value={photo.hint ?? ''} onChange={(hint) => void patch(photo.id, (item) => ({ ...item, hint }))}>
                 {canDescribe && <DescribeButton busy={isDescribing(work, photo.id)} filled={Boolean(photo.hint?.trim())} onClick={() => void describePhoto(photo)} />}
               </PoseDescription>
-              {photo.cut && <p className="text-xs text-amber-700 dark:text-amber-400">{t('照片没有拍到完整的腿。请选出腿部最合理的白模，3D 人体与 5 个角度会以它为准。')}</p>}
+              {photo.cut && <p className="text-xs text-amber-700 dark:text-amber-400">{t('照片没有拍到完整的腿。灰色 3D 人体会把看不到的腿放在看得到的腿旁边，请对照照片。5 个角度以选中的白模为准。')}</p>}
+              {inSpace && (
+                <Select value={photo.look ?? 'auto'} onValueChange={(look) => void patch(photo.id, (item) => ({ ...item, look: look === 'auto' ? undefined : (look as Look), sides: undefined }))}>
+                  <SelectTrigger size="sm" className="w-full min-w-0" aria-label={t('人物看向哪里')}><SelectValue /></SelectTrigger>
+                  <SelectContent><SelectItem value="auto">{t('视线：按照片')}</SelectItem>{LOOKS.map((look) => <SelectItem key={look} value={look}>{lookText(look)}</SelectItem>)}</SelectContent>
+                </Select>
+              )}
+              {inSpace && photo.away && !photo.look && <p className="text-xs text-amber-700 dark:text-amber-400">{t('人物没有看镜头。请选择看向画面的哪一侧，再生成候选，头部会随之转动。')}</p>}
               <Select value={photo.angle ?? ANGLES[0]} onValueChange={(angle) => void patch(photo.id, (item) => ({ ...item, angle: angle as Angle }))}>
                 <SelectTrigger size="sm" className="w-full min-w-0" aria-label={t('照片的镜头角度')}><SelectValue /></SelectTrigger>
                 <SelectContent>{ANGLES.map((angle) => <SelectItem key={angle} value={angle}>{t('照片角度：{angle}', { angle: term(angle) })}</SelectItem>)}</SelectContent>

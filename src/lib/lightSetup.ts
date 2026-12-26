@@ -1,6 +1,6 @@
 // The light of a photo, read by the model on ComfyUI and calculated from its surfaces, and how to build it again.
 import { t } from '@/i18n'
-import { DESCRIBE_LOADER, DESCRIBE_NODE } from '@/lib/describe'
+import { DESCRIBE_LOADER, DESCRIBE_NODE, FACE_QUESTION } from '@/lib/describe'
 import { type FaceBox, type LightFit, luminance } from '@/lib/lightFit'
 import type { Pixels } from '@/lib/roomCamera'
 import type { Edit } from '@/lib/photoLook'
@@ -55,7 +55,7 @@ BACKDROP: bright | middle | dark
 MIX: one color | two colors (are warm and cool light both there)`,
   // Asked apart: in the list above the model overlooks direct sun.
   patches: 'Does direct light, for example sunlight through a window, make bright patches or stripes with a clear border on the person, the clothes, the hair, the wall or the floor of this photo? Look at chest, shoulders, hair, legs and floor. Answer only yes or no.',
-  face: 'Give the bounding box of the face (from hairline to chin) of the main person as JSON: {"bbox_2d": [x1, y1, x2, y2]}. Only the JSON. If there is no face, answer none.',
+  face: FACE_QUESTION,
 }
 export type LightAnswers = Record<keyof typeof QUESTIONS, string>
 

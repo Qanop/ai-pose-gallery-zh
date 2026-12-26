@@ -2,9 +2,11 @@
 import {
   type BodyCamera, type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, leanOnFloor, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody,
 } from '@/lib/bodyCamera'
-import { cleanDescription, cutLegsWorkflow, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow } from '@/lib/describe'
+import { cleanDescription, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow, lookWorkflow, posePhotoWorkflow } from '@/lib/describe'
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
 import { FLUX2_KLEIN_SINGLE_IMAGE, loadImage } from '@/services/aiShared'
+import { drawFigure, foldHiddenLeg, JOINT_COLORS, type Joints, measureFigure, readJoints, turnHead } from '@/lib/bodyFigure'
+import type { PosePhoto } from '@/lib/photoshoot'
 import type { Angle } from '@/lib/poseAngles'
 import { poseImagePath } from '@/lib/recipeImages'
 import { bestSpot, measureRoom, placeBody, readGlb, ROOM_LOADER, type RoomMesh, roomWorkflow, type RoomSpace, seenFrom } from '@/lib/room'
@@ -98,9 +100,21 @@ export async function readLight(config: ApiConfig, url: string): Promise<LightRe
   return readAnswers(answers, fitLight(photo, normals, box), faceStops(photo, box))
 }
 
-export async function legsAreCut(config: ApiConfig, url: string): Promise<boolean> {
-  const outputs = await runComfyWorkflow(config, cutLegsWorkflow(await uploadToComfy(config, url, 'studio_words')))
-  return /^\W*outside/i.test(String(outputs.words?.text?.[0] ?? ''))
+/** Whether the photo ends above the feet, and whether the person looks somewhere else than into the camera. */
+export async function checkPosePhoto(config: ApiConfig, url: string): Promise<{ cut: boolean; away: boolean }> {
+  const first = await runComfyWorkflow(config, posePhotoWorkflow(await uploadToComfy(config, url, 'studio_words')))
+  const cut = /^\W*outside/i.test(String(first.feet?.text?.[0] ?? ''))
+  const box = faceBox(String(first.face?.text?.[0] ?? ''))
+  if (!box) return { cut, away: false }
+  const image = await loadImage(url)
+  const canvas = document.createElement('canvas')
+  const [w, h] = [(box.right - box.left) * image.width, (box.bottom - box.top) * image.height]
+  canvas.width = 700
+  canvas.height = Math.round((700 * h) / w)
+  // Half a face more in each direction, so the model sees a head.
+  canvas.getContext('2d')!.drawImage(image, box.left * image.width - w / 4, box.top * image.height - h / 4, w * 1.5, h * 1.5, 0, 0, canvas.width, canvas.height)
+  const { look } = await runComfyWorkflow(config, lookWorkflow(await uploadToComfy(config, canvas.toDataURL('image/jpeg', 0.92), 'studio_face')))
+  return { cut, away: /^\W*no/i.test(String(look?.text?.[0] ?? '')) }
 }
 
 // --- Bodies ----------------------------------------------------------------------------------------------------
@@ -125,8 +139,8 @@ export async function pixels(url: string, maxSide = Infinity): Promise<ImageData
   return context.getImageData(0, 0, canvas.width, canvas.height)
 }
 
-export function findDots({ data, width }: Pick<ImageData, 'data' | 'width'>): Dots {
-  const sums = Object.entries(DOT_COLORS).map(([name, color]) => ({ name, color, x: 0, y: 0, n: 0 }))
+export function findDots<Name extends string = keyof Dots>({ data, width }: Pick<ImageData, 'data' | 'width'>, colors: Record<Name, readonly number[]> = DOT_COLORS as never): Partial<Record<Name, [number, number]>> {
+  const sums = (Object.entries(colors) as [Name, readonly number[]][]).map(([name, color]) => ({ name, color, x: 0, y: 0, n: 0 }))
   for (let i = 0; i < data.length; i += 4) {
     if (data[i] + data[i + 1] + data[i + 2] < 200) continue
     for (const sum of sums) {
@@ -134,7 +148,7 @@ export function findDots({ data, width }: Pick<ImageData, 'data' | 'width'>): Do
       sum.x += (i / 4) % width; sum.y += Math.floor(i / 4 / width); sum.n++
     }
   }
-  return Object.fromEntries(sums.filter((sum) => sum.n > 0).map((sum) => [sum.name, [sum.x / sum.n, sum.y / sum.n]]))
+  return Object.fromEntries(sums.filter((sum) => sum.n > 0).map((sum) => [sum.name, [sum.x / sum.n, sum.y / sum.n]])) as Partial<Record<Name, [number, number]>>
 }
 
 /** The body is gray on pure white. */
@@ -159,8 +173,18 @@ function underside({ data, width, height }: ImageData): { outline: number[]; mid
   return { outline, middle: count ? sum / count : 0 }
 }
 
+export interface ReadBody {
+  /** The uploaded picture; empty for a figure. */
+  image: string
+  body: BodyReading
+  joints: Joints | null
+  /** Drawn here from its joints instead of by ComfyUI. */
+  figure?: Joints
+}
+export const figureBody = (figure: Joints): ReadBody => ({ image: '', body: measureFigure(figure), joints: figure, figure })
+
 /** Uploads a picture of one person and measures the body in it. */
-export async function readBodyFrom(config: ApiConfig, picture: string, guess: number): Promise<{ image: string; body: BodyReading }> {
+export async function readBodyFrom(config: ApiConfig, picture: string, guess: number): Promise<ReadBody> {
   const image = await uploadToComfy(config, picture, 'studio_body')
   const size = { width: PROBE.width, height: PROBE.height }
   const probe = (level: number) => renderAll(config, image, level, {
@@ -179,7 +203,29 @@ export async function readBodyFrom(config: ApiConfig, picture: string, guess: nu
   const [frontDots, sideDots, front, side] = await Promise.all([views.frontDots, views.sideDots, views.front, views.side].map((url) => pixels(url)))
   const [a, b] = [bodyBox(front), bodyBox(side)]
   if (!a || !b) throw new Error('No body found')
-  return { image, body: readBody(tilt, { front: findDots(frontDots), side: findDots(sideDots) }, { front: a, side: b }) }
+  return { image, body: readBody(tilt, { front: findDots(frontDots), side: findDots(sideDots) }, { front: a, side: b }), joints: readJoints(findDots(frontDots, JOINT_COLORS), findDots(sideDots, JOINT_COLORS)) }
+}
+
+/** Words that say what a person sits on when it is not the floor. */
+const SEATS = /chair|sofa|couch|bench|stool|bed\b|box|step|椅|凳|沙发|床|箱|台阶/i
+
+/**
+ * The body of an uploaded photo. When a sitting person is cut off above the feet, the leg outside the photo is put next to
+ * the visible one, and a chosen direction of the eyes turns the head. Both make it a figure that is drawn here.
+ * Null when the legs stay a guess.
+ */
+export async function readPhotoBody(config: ApiConfig, { url, cut, look, hint = '' }: PosePhoto, guess: number) {
+  const read = await readBodyFrom(config, url, guess)
+  const asIs = { ...read, folded: false, seen: read.body.tilt }
+  const folded = Boolean(cut) && /\bsit|seated|坐/i.test(hint)
+  if (!folded && !look) return asIs
+  if (!read.joints) return folded ? null : asIs
+  const legs = folded ? foldHiddenLeg(read.joints, !SEATS.test(hint)) : read.joints
+  if (!legs) return null
+  const joints = look ? turnHead(legs, look) : legs
+  if (joints === read.joints) return asIs
+  // An invented leg says nothing about the camera of the photo.
+  return { ...figureBody(joints), folded, seen: folded ? guess : read.body.tilt }
 }
 
 const VIEW = { width: 960, height: 1280 }
@@ -209,9 +255,31 @@ async function toCard(url: string, box: PixelBox, paper: string): Promise<string
   return canvas.toDataURL('image/png')
 }
 
+/** All pictures of one body: by ComfyUI, or drawn here for a figure. Half the size is enough for a figure without details. */
+async function renderBody(config: ApiConfig, { image, body, figure }: Pick<ReadBody, 'image' | 'body' | 'figure'>, renders: Record<string, BodyRender>): Promise<Record<string, string>> {
+  if (!figure) return renderAll(config, image, body.tilt, renders)
+  return Object.fromEntries(await Promise.all(Object.entries(renders).map(async ([name, { camera, width, height, style, background }]) => {
+    const drawn = drawFigure(figure, camera, Math.round(width / 2), Math.round(height / 2))
+    const canvas = document.createElement('canvas')
+    canvas.width = width
+    canvas.height = height
+    const context = canvas.getContext('2d')!
+    context.fillStyle = style === 'depth' ? '#000' : '#fff'
+    context.fillRect(0, 0, width, height)
+    if (background) {
+      const cut = background.lastIndexOf('/')
+      const file = await comfyFile(config, { filename: background.slice(cut + 1), subfolder: background.slice(0, Math.max(0, cut)), type: 'input' })
+      context.drawImage(await loadImage(await blobToDataUrl(file)), 0, 0, width, height)
+    }
+    context.imageSmoothingQuality = 'high'
+    context.drawImage(await loadImage(toUrl(style === 'depth' ? drawn.depth : drawn.figure)), 0, 0, width, height)
+    return [name, canvas.toDataURL('image/png')]
+  })))
+}
+
 /** Pose pictures and depth maps of the body from the given cameras. */
-export async function bodyCards(config: ApiConfig, { image, body: { tilt } }: { image: string; body: BodyReading }, cameras: BodyRender['camera'][]): Promise<{ url: string; depth: string }[]> {
-  const views = await renderAll(config, image, tilt, Object.fromEntries(cameras.flatMap((camera, i) => [[`view${i}`, { camera, ...VIEW }], [`depth${i}`, { camera, style: 'depth' as const, ...VIEW }]])))
+export async function bodyCards(config: ApiConfig, read: Pick<ReadBody, 'image' | 'body' | 'figure'>, cameras: BodyRender['camera'][]): Promise<{ url: string; depth: string }[]> {
+  const views = await renderBody(config, read, Object.fromEntries(cameras.flatMap((camera, i) => [[`view${i}`, { camera, ...VIEW }], [`depth${i}`, { camera, style: 'depth' as const, ...VIEW }]])))
   return Promise.all(cameras.map((_, i) => toCards(views[`view${i}`], views[`depth${i}`])))
 }
 
@@ -235,7 +303,7 @@ export async function measureScene(config: ApiConfig, url: string): Promise<Room
 }
 
 /** Kept until the page is reloaded; every shot of a burst and every retake can use them again. */
-const bodies = new Map<string, Promise<{ image: string; body: BodyReading }>>()
+const bodies = new Map<string, Promise<ReadBody>>()
 const placed = new Map<string, Promise<string>>()
 const uploads = new Map<string, Promise<string>>()
 const views = new Map<string, Promise<string>>()
@@ -259,8 +327,9 @@ const server = (config: ApiConfig) => config.providers.comfyui.baseUrl
 const roomKey = (config: ApiConfig, { id, url }: PlacedIn) => `${server(config)}|${id}|${url.length}`
 
 function bodyOf(config: ApiConfig, pose: PoseItem) {
+  // A finished picture shows less than the figure it was made from: feet that point at the camera lose their depth.
   const picture = poseImagePath(pose, false)
-  return remember(bodies, `${server(config)}|${picture}`, () => readBodyFrom(config, picture, photoTilt(pose.角度 as Angle)))
+  return remember(bodies, `${server(config)}|${picture}`, async () => (pose.figure ? figureBody(pose.figure) : readBodyFrom(config, picture, photoTilt(pose.角度 as Angle))))
 }
 const sceneUpload = (config: ApiConfig, room: PlacedIn) => remember(uploads, roomKey(config, room), () => uploadToComfy(config, room.url, 'studio_scene'))
 const spotOf = ({ space, spot }: PlacedIn, { min, max }: BodyReading) => spot ?? bestSpot(space, max[1] - min[1], (max[2] - min[2]) / 2)
@@ -300,19 +369,20 @@ function steepView(config: ApiConfig, pose: PoseItem, body: BodyReading) {
 
 async function place(config: ApiConfig, pose: PoseItem): Promise<string> {
   const room = pose.room!
-  const { image, body } = await bodyOf(config, pose)
+  const read = await bodyOf(config, pose)
+  const { body } = read
   const spot = spotOf(room, body)
   const steep = steepView(config, pose, body)
   if (steep) {
     const background = await steep.scene()
-    return (await renderAll(config, image, body.tilt, { view: { camera: seenFrom(body, spot, steep.camera), width: CARD.width, height: CARD.height, background } })).view
+    return (await renderBody(config, read, { view: { camera: seenFrom(body, spot, steep.camera), width: CARD.width, height: CARD.height, background } })).view
   }
   const background = await sceneUpload(config, room)
   const { camera, crop } = placeBody(room.space, body, spot)
   // Large enough that the used part has the size of a pose card.
   const zoom = Math.min(2.5, CARD_HEIGHT / (crop.height * room.space.height))
   const width = Math.round((room.space.width * zoom) / 8) * 8, height = Math.round((room.space.height * zoom) / 8) * 8
-  const { view } = await renderAll(config, image, body.tilt, { view: { camera, width, height, background } })
+  const { view } = await renderBody(config, read, { view: { camera, width, height, background } })
   const canvas = document.createElement('canvas')
   canvas.width = CARD.width
   canvas.height = CARD.height
