@@ -57,8 +57,9 @@ const CLEANUP_TEXT: Record<Exclude<Cleanup, 'lights'>, Record<PromptFamily, stri
 }
 
 const KEEP_TEXT: Record<PromptFamily, string> = {
-  flux: 'All furniture stays in its place, also every chair, desk, bed, table, shelf and plant.',
-  default: '所有家具与植物留在原位，包括每把椅子、桌子、床与架子',
+  // Naming kinds of furniture makes FLUX.2 add them where there are none.
+  flux: 'All furniture that image 1 shows stays exactly where it is, complete. Add no new objects: where the person was, there is only empty floor and wall.',
+  default: '图中已有的家具全部留在原位；不要添加任何新物品，人物原来的位置只有空的地面与墙面',
 }
 
 export const cleanupOf = (photo: ScenePhoto): Cleanup[] => photo.cleanup ?? (photo.keepLights ? [] : ['lights'])

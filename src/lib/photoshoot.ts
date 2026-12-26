@@ -102,6 +102,8 @@ export interface SourcePhoto {
 export interface PosePhoto extends SourcePhoto {
   /** Where the camera stood; front when missing. */
   angle?: Angle
+  /** The legs end at the edge of the photo, so a 3D body would invent them. */
+  cut?: boolean
 }
 
 /** Where a finished image goes. Stored with the active task, so a resumed task still finds its place. */
@@ -446,6 +448,18 @@ export function subjectRecipe(subject: string, style?: string): RecipeState {
   return { mode: 'character', character, portrait: null, costume: null, pose, extraImages: [] }
 }
 
+/**
+ * For photos that end above the feet. A line drawing leaves open which leg is in front, and the 3D body made from it
+ * then kneels or stands; a shaded figure does not.
+ */
+const WHOLE_BODY_TEMPLATE = [
+  'Replace the person in image 1 with a smooth matte light gray shop mannequin with a blank head, in exactly the same pose, seen from the same direction. The mannequin wears a plain gray long-sleeved top and plain gray leggings.',
+  'The camera is further back, so the whole body from head to toes is in the picture with space around it.',
+  'About the pose: {pose}.',
+  'The legs continue naturally from the part that is visible. What carries the body in image 1 also carries the mannequin.',
+  'Plain white background, soft shading, no hair, no costume, no furniture, no text.',
+].join('\n')
+
 /** `queued` is the number of proposals already on their way, so each one checks another part of the pose. */
 export function proposalJobs(photo: PosePhoto, count: number, config: ApiConfig, queued = 0, template?: string): GenerationJob[] {
   const family = promptFamily(config)
@@ -453,7 +467,7 @@ export function proposalJobs(photo: PosePhoto, count: number, config: ApiConfig,
     label: photo.name,
     recipe: subjectRecipe(photo.url, family === 'flux' ? undefined : MANNEQUIN_STYLE_IMAGE),
     // Continue through the focus list when more proposals are requested for the same photo.
-    prompt: mannequinPrompt(template ?? mannequinTemplate(family), family, photo.proposals.length + queued + i, photo.hint),
+    prompt: mannequinPrompt(template ?? (photo.cut && family === 'flux' ? WHOLE_BODY_TEMPLATE : mannequinTemplate(family)), family, photo.proposals.length + queued + i, photo.hint),
     config: proposalConfig(config, photo.aspect),
     target: { kind: 'proposal', photoId: photo.id },
   }))

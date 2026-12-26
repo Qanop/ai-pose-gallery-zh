@@ -20,9 +20,10 @@ Standing with the weight on one leg, the other knee slightly bent, one hand on t
 Lying on the back, both knees raised, feet on the ground, arms stretched above the head, looking up
 Never use the words left and right: say one leg and the other leg, one hand and the other hand.
 Only what is visible. No clothes, no hair, no place, no mood.`,
-  outfit: `List what the person in this picture wears, for a tailor.
-Answer with one line of short phrases separated by commas, nothing else: every garment from top to bottom with color and material, then socks, shoes and accessories.
-Write barefoot when there are no shoes and bare legs when the legs are bare. Do not guess what is hidden and do not list what is missing. No body, hair, pose or place.`,
+  outfit: `List what the person in this picture wears, for a tailor who sews it again.
+Answer with one line of 5 to 10 short phrases separated by commas, nothing else. Start with the largest garment and its cut, color and material, then the other garments, then decorations with their color and place, then what covers the legs and feet if they are in the picture.
+Name every item only once. Do not guess what is hidden or outside the picture and do not list what is missing. Write bare legs or barefoot only when you see bare skin there; sheer stockings and tights are not bare.
+No body, hair, pose or place.`,
   scene: `Describe this place for a photographer, as if nobody was there.
 Answer with one line of 4 to 8 short phrases separated by commas, nothing else. First phrase: what kind of place it is, in 2 to 4 words. Then walls, floor, windows, large furniture with its position, and the light.
 Leave out people and loose things: lamps on stands, cables, bags, cups, signs. Do not list what is missing. No mood, no camera words.`,
@@ -32,6 +33,22 @@ export type DescribeLanguage = 'zh' | 'en'
 /** Its Thai is poor, and the image models read English well. */
 export const describeLanguage = (lang: string): DescribeLanguage => (lang === 'zh' ? 'zh' : 'en')
 
+/** Busy pictures make the model repeat itself without end. A pose needs repeated words: one leg, the other leg. */
+const STEADY = { sampling_mode: 'off' }
+const VARIED = {
+  sampling_mode: 'on', 'sampling_mode.temperature': 0.2, 'sampling_mode.top_k': 20, 'sampling_mode.top_p': 0.9, 'sampling_mode.min_p': 0.05,
+  'sampling_mode.repetition_penalty': 1.1, 'sampling_mode.presence_penalty': 0, 'sampling_mode.seed': 1,
+}
+
+const CUT_QUESTION = 'Where are the feet of the main person: inside this picture, or outside it? Answer only inside or outside.'
+
+/** A photo that ends at the knees gives a 3D body with invented legs. */
+export const cutLegsWorkflow = (image: string) => {
+  const workflow = describeWorkflow(image, 'pose', 'en')
+  Object.assign(workflow.answer.inputs, { max_length: 8, prompt: CUT_QUESTION })
+  return workflow
+}
+
 export const describeWorkflow = (image: string, kind: DescribeKind, language: DescribeLanguage) => ({
   model: { class_type: DESCRIBE_LOADER.node, inputs: { clip_name: DESCRIBE_LOADER.file, type: 'stable_diffusion', device: 'default' } },
   image: { class_type: 'LoadImage', inputs: { image } },
@@ -39,7 +56,7 @@ export const describeWorkflow = (image: string, kind: DescribeKind, language: De
   answer: {
     class_type: DESCRIBE_NODE,
     inputs: {
-      clip: ['model', 0], 'images.image1': ['small', 0], max_length: 200, sampling_mode: 'off', thinking: false,
+      clip: ['model', 0], 'images.image1': ['small', 0], max_length: 200, thinking: false, ...(kind === 'pose' ? STEADY : VARIED),
       prompt: `${QUESTIONS[kind]}\n${language === 'zh' ? '整行只用简体中文回答。' : 'Answer in English only.'}`,
     },
   },
@@ -54,10 +71,15 @@ export function cleanDescription(answer: string, kind: DescribeKind, separator: 
     .map((part) => part.replace(/[.。;；]+$/, '').trim())
     .filter((part) => part && !MISSING.test(part))
   let line = ''
+  const kept: Set<string>[] = []
   for (const part of new Set(parts)) {
+    // "white gloves" after "long white gloves with lace" says nothing new.
+    const words = new Set(part.toLowerCase().split(/[\s-]+/))
+    if (kind !== 'pose' && kept.some((known) => [...words].every((word) => known.has(word)))) continue
     const longer = line ? `${line}${separator}${part}` : part
     if (longer.length > DESCRIPTION_LIMIT[kind]) break
     line = longer
+    kept.push(words)
   }
   return line
 }

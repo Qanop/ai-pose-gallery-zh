@@ -16,6 +16,7 @@ import { Route as CharactersRouteImport } from './routes/characters'
 import { Route as CostumesRouteImport } from './routes/costumes'
 import { Route as ExtractorRouteImport } from './routes/extractor'
 import { Route as GuideRouteImport } from './routes/guide'
+import { Route as LightRouteImport } from './routes/light'
 import { Route as McpGuideRouteImport } from './routes/mcp-guide'
 import { Route as PhotoshootRouteImport } from './routes/photoshoot'
 import { Route as PortraitsRouteImport } from './routes/portraits'
@@ -58,6 +59,11 @@ const GuideRoute = GuideRouteImport.update({
   path: '/guide',
   getParentRoute: () => rootRouteImport,
 } as any)
+const LightRoute = LightRouteImport.update({
+  id: '/light',
+  path: '/light',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const McpGuideRoute = McpGuideRouteImport.update({
   id: '/mcp-guide',
   path: '/mcp-guide',
@@ -97,6 +103,7 @@ export interface FileRoutesByFullPath {
   '/costumes': typeof CostumesRoute
   '/extractor': typeof ExtractorRoute
   '/guide': typeof GuideRoute
+  '/light': typeof LightRoute
   '/mcp-guide': typeof McpGuideRoute
   '/photoshoot': typeof PhotoshootRoute
   '/portraits': typeof PortraitsRoute
@@ -112,6 +119,7 @@ export interface FileRoutesByTo {
   '/costumes': typeof CostumesRoute
   '/extractor': typeof ExtractorRoute
   '/guide': typeof GuideRoute
+  '/light': typeof LightRoute
   '/mcp-guide': typeof McpGuideRoute
   '/photoshoot': typeof PhotoshootRoute
   '/portraits': typeof PortraitsRoute
@@ -128,6 +136,7 @@ export interface FileRoutesById {
   '/costumes': typeof CostumesRoute
   '/extractor': typeof ExtractorRoute
   '/guide': typeof GuideRoute
+  '/light': typeof LightRoute
   '/mcp-guide': typeof McpGuideRoute
   '/photoshoot': typeof PhotoshootRoute
   '/portraits': typeof PortraitsRoute
@@ -145,6 +154,7 @@ export interface FileRouteTypes {
     | '/costumes'
     | '/extractor'
     | '/guide'
+    | '/light'
     | '/mcp-guide'
     | '/photoshoot'
     | '/portraits'
@@ -160,6 +170,7 @@ export interface FileRouteTypes {
     | '/costumes'
     | '/extractor'
     | '/guide'
+    | '/light'
     | '/mcp-guide'
     | '/photoshoot'
     | '/portraits'
@@ -175,6 +186,7 @@ export interface FileRouteTypes {
     | '/costumes'
     | '/extractor'
     | '/guide'
+    | '/light'
     | '/mcp-guide'
     | '/photoshoot'
     | '/portraits'
@@ -191,6 +203,7 @@ export interface RootRouteChildren {
   CostumesRoute: typeof CostumesRoute
   ExtractorRoute: typeof ExtractorRoute
   GuideRoute: typeof GuideRoute
+  LightRoute: typeof LightRoute
   McpGuideRoute: typeof McpGuideRoute
   PhotoshootRoute: typeof PhotoshootRoute
   PortraitsRoute: typeof PortraitsRoute
@@ -250,6 +263,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof GuideRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/light': {
+      id: '/light'
+      path: '/light'
+      fullPath: '/light'
+      preLoaderRoute: typeof LightRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/mcp-guide': {
       id: '/mcp-guide'
       path: '/mcp-guide'
@@ -303,6 +323,7 @@ const rootRouteChildren: RootRouteChildren = {
   CostumesRoute: CostumesRoute,
   ExtractorRoute: ExtractorRoute,
   GuideRoute: GuideRoute,
+  LightRoute: LightRoute,
   McpGuideRoute: McpGuideRoute,
   PhotoshootRoute: PhotoshootRoute,
   PortraitsRoute: PortraitsRoute,

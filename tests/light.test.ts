@@ -1,0 +1,124 @@
+import assert from 'node:assert/strict'
+import { test } from 'node:test'
+import { fitLight } from '../src/lib/lightFit'
+import { DEFAULT_LIGHT, faceBox, faceStops, isBounced, lightDifferences, lightGuide, lightPattern, type LightReading, mainSide, readAnswers } from '../src/lib/lightSetup'
+import { applyEdit, type Edit, measureLook, NO_EDIT, scaleEdit, suggestEdit } from '../src/lib/photoLook'
+import type { Pixels } from '../src/lib/roomCamera'
+
+const SIZE = 96
+const FACE = { left: 0.1, top: 0.1, right: 0.9, bottom: 0.9 }
+const picture = (color: (x: number, y: number) => number[], size = SIZE): Pixels => {
+  const data = new Uint8ClampedArray(size * size * 4)
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) data.set([...color(x, y), 255], (y * size + x) * 4)
+  return { data, width: size, height: size }
+}
+const encode = (v: number) => 255 * (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055)
+
+/** A ball lit from one direction, and its surfaces. */
+const surface = (x: number, y: number) => {
+  const [a, b] = [((x + 0.5) / SIZE - 0.5) / 0.42, (0.5 - (y + 0.5) / SIZE) / 0.42]
+  const rest = 1 - a * a - b * b
+  return rest > 0 ? [a, b, Math.sqrt(rest)] : null
+}
+const normals = picture((x, y) => surface(x, y)?.map((v) => (v + 1) * 127.5) ?? [0, 0, 0])
+const ball = (side: number, height: number, base = 0.05, gain = 0.5) => {
+  const [a, h] = [(side * Math.PI) / 180, (height * Math.PI) / 180]
+  const light = [Math.sin(a) * Math.cos(h), Math.sin(h), Math.cos(a) * Math.cos(h)]
+  return picture((x, y) => { const v = encode(base + gain * Math.max(0, surface(x, y)?.reduce((sum, n, i) => sum + n * light[i], 0) ?? 0)); return [v, v, v] })
+}
+
+test('the direction of the light is calculated from the brightness of the surfaces', () => {
+  for (const [side, height] of [[0, 30], [45, 30], [-60, 15], [90, 0], [-120, -30]]) {
+    const found = fitLight(ball(side, height), normals, FACE)!
+    assert.ok(Math.abs(found.side - side) <= 10 && Math.abs(found.height - height) <= 10, `${side}/${height} -> ${found.side}/${found.height}`)
+    assert.ok(found.fit > 0.5)
+  }
+  assert.ok(fitLight(ball(45, 30, 0.02), normals, FACE)!.stops > fitLight(ball(45, 30, 0.3), normals, FACE)!.stops)
+  assert.equal(fitLight(ball(0, 0), picture(() => [128, 128, 128]), FACE), null, 'no surfaces, no answer')
+})
+
+const ANSWER = 'SOURCE: window\nEDGES: soft\nFROM: right\nBEHIND: right\nBACKDROP: bright\nMIX: one color'
+
+test('the answers of the model become a reading, also when they are incomplete', () => {
+  const fit = { side: -118, height: -41, stops: 1.84, fit: 0.4 }
+  const reading = readAnswers({ light: ANSWER, patches: 'Yes.', face: '' }, fit, 0.63)
+  assert.deepEqual(reading, { source: 'window', hard: true, side: -118, height: -41, even: false, stops: 1.8, back: 'right', backdrop: 'bright', mixed: false, face: 0.6, measured: true })
+  assert.equal(lightPattern(reading), 'bounced')
+  assert.equal(mainSide(reading), 140, 'the window is behind the person, not where the bounced light comes from')
+
+  const unclear = readAnswers({ light: ANSWER, patches: 'no', face: '' }, { ...fit, fit: 0.05 }, 0)
+  assert.equal(unclear.side, 45, 'a face that shows nothing leaves the side to the model')
+  assert.equal(unclear.measured, undefined)
+  assert.equal(unclear.hard, false)
+
+  const flash = readAnswers({ light: 'SOURCE: bare flash\nFROM: front\nBEHIND: both', patches: 'yes', face: '' }, { ...fit, fit: 0.05 }, 0)
+  assert.deepEqual([flash.source, flash.even, flash.back], ['flash', true, 'none'])
+  assert.equal(readAnswers({ light: 'nonsense', patches: '', face: '' }, null).source, 'window')
+})
+
+test('the face box is read from the answer and used for its brightness', () => {
+  assert.deepEqual(faceBox('```json\n{"bbox_2d": [100, 200, 500, 700]}\n```'), { left: 0.1, top: 0.2, right: 0.5, bottom: 0.7 })
+  for (const answer of ['none', '[1, 2, 3]', '[5, 5, 5, 5]']) assert.equal(faceBox(answer), null)
+  const gray = encode(0.18)
+  assert.ok(Math.abs(faceStops(picture(() => [gray, gray, gray]), FACE)) < 0.02)
+  const brighter = encode(0.36)
+  assert.ok(Math.abs(faceStops(picture(() => [brighter, brighter, brighter]), FACE) - 1) < 0.02)
+})
+
+const light = (change: Partial<LightReading>): LightReading => ({ ...DEFAULT_LIGHT, ...change })
+
+test('every light has a name and complete steps for a window and for a lamp', () => {
+  const names = [[0, 40], [0, 10], [30, 30], [55, 30], [90, 20], [150, 20], [0, -30]].map(([side, height]) => lightPattern(light({ side, height })))
+  assert.deepEqual(names, ['butterfly', 'front', 'loop', 'rembrandt', 'split', 'behind', 'under'])
+  assert.equal(lightPattern(light({ even: true })), 'even')
+  assert.equal(isBounced(light({ side: 60, back: 'right' })), false, 'the same light can draw the edge')
+  for (const gear of ['window', 'lamp'] as const) for (const side of [-120, 0, 60]) for (const back of ['none', 'left', 'both'] as const) for (const hard of [true, false]) {
+    const steps = lightGuide(light({ side, back, hard, face: 0.5 }), gear)
+    assert.ok(steps.length >= 5 && steps.every((step) => step.title && step.text.length && step.text.every((line) => line && !/\{\w+\}|undefined|NaN/.test(line))))
+  }
+})
+
+test('only real differences ask for another shot', () => {
+  const goal = light({ side: -60, back: 'left', backdrop: 'bright' })
+  assert.deepEqual(lightDifferences(goal, goal), [])
+  assert.deepEqual(lightDifferences(goal, { ...goal, side: -45, backdrop: 'middle' }), [], 'the model wavers between neighbors')
+  assert.equal(lightDifferences(goal, { ...goal, side: 60 }).length, 1)
+  assert.equal(lightDifferences(goal, { ...goal, back: 'none', hard: true, backdrop: 'dark' }).length, 3)
+})
+
+/** Gray steps with some color, like a room. */
+const room = (change = (rgb: number[]) => rgb) => picture((x, y) => {
+  const v = 40 + (x / SIZE) * 180
+  return change(y < 72 ? [v, v, v] : y < 84 ? [v, v * 0.6, v * 0.4] : [v * 0.5, v * 0.6, v])
+})
+const difference = (a: Pixels, b: Pixels) => a.data.reduce((sum, v, i) => sum + Math.abs(v - b.data[i]), 0) / a.data.length
+const EXPOSED: Edit = { ...NO_EDIT, exposure: 0.5 }
+
+test('corrections undo a darker photo and yellow light', () => {
+  const goal = room()
+  const same = suggestEdit(measureLook(goal), measureLook(goal))
+  assert.deepEqual(same, NO_EDIT)
+  assert.deepEqual(applyEdit(goal, NO_EDIT).data, goal.data)
+  for (const [name, change] of [['dark', (c: number[]) => c.map((v) => v * 0.7)], ['yellow', ([r, g, b]: number[]) => [r * 1.12, g, b * 0.75]]] as const) {
+    const mine = room(change), edit = suggestEdit(measureLook(mine), measureLook(goal))
+    assert.ok(difference(applyEdit(mine, edit), goal) < difference(mine, goal) * 0.45, `${name}: ${difference(mine, goal)} -> ${difference(applyEdit(mine, edit), goal)}`)
+  }
+})
+
+test('a correction stays moderate and spares the face', () => {
+  const dark = measureLook(room((c) => c.map((v) => v * 0.3))), goal = measureLook(room())
+  const free = suggestEdit(dark, goal)
+  assert.ok(free.exposure > 0.5 && free.exposure <= 1.2)
+  assert.ok(suggestEdit(dark, goal, { mine: 0.6, goal: 0.6 }).exposure <= 0, 'the face is as bright as it should be')
+  assert.deepEqual(scaleEdit({ ...EXPOSED, contrast: 21 }, 50), { ...NO_EDIT, exposure: 0.25, contrast: 11 })
+})
+
+test('an edit keeps the order of brightness, and color does not change it', () => {
+  const ramp = picture((x) => { const v = (x / (SIZE - 1)) * 255; return [v, v, v] })
+  for (const edit of [{ ...NO_EDIT, contrast: 100, highlights: -100, shadows: 100 }, { ...NO_EDIT, contrast: -100, highlights: 100, shadows: -100 }, { ...EXPOSED, exposure: 2 }]) {
+    const { data } = applyEdit(ramp, edit)
+    for (let x = 1; x < SIZE; x++) assert.ok(data[x * 4] >= data[(x - 1) * 4])
+  }
+  const mean = ({ tones }: ReturnType<typeof measureLook>) => tones.reduce((a, b) => a + b) / tones.length
+  assert.ok(Math.abs(mean(measureLook(applyEdit(room(), { ...NO_EDIT, temperature: -100, tint: 40 }))) - mean(measureLook(room()))) < 0.02)
+})

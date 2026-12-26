@@ -103,5 +103,13 @@ COMFYUI_URL=http://<电脑地址>:8188 corepack pnpm dev
 ## 自动描述（可选）：Qwen3-VL 4B
 
 - 模型：`Comfy-Org/Qwen3-VL` 的 `text_encoders/qwen3vl_4b_fp8_scaled.safetensors`（5.24 GB，Apache 2.0），放在 `models/text_encoders`。需要带有 `TextGenerateV2` 节点的 ComfyUI（0.49.3 实测）；6 GB 显存可用，每张约 3-10 秒。
-- 工作流：`CLIPLoader`（类型 `stable_diffusion`）、缩小到 0.6 百万像素的图片、`TextGenerateV2`（关闭采样与思考）、`PreviewAny`。问题写在 `src/lib/describe.ts`。
+- 工作流：`CLIPLoader`（类型 `stable_diffusion`）、缩小到 0.6 百万像素的图片、`TextGenerateV2`（关闭思考；姿势关闭采样，服装与场景使用低温采样与 1.1 的重复惩罚，否则复杂的服装会不断重复）、`PreviewAny`。问题写在 `src/lib/describe.ts`。
 - 常见的站姿、坐姿与跪姿描述准确；趴地后仰、下腰等少见姿势会认错，需要手动修改。
+- 姿势照片还会多问一个问题：脚在画面内还是画面外。在画面外时候选改用完整的灰色人台，因为 SAM 3D Body 会为看不到的腿编造姿势。
+
+## 布光解析（可选）：Qwen3-VL 4B 与 MoGe 2
+
+- 不需要新的模型。Qwen3-VL 回答光源、软硬、来自哪一侧、身后的光、背景亮度与人脸位置；直射光斑单独提问，放在一起时模型常会漏掉。
+- 光的方向由计算得出：`MoGeInference` 与 `MoGeRender`（`normal_opengl`）给出脸部每一点的朝向，再寻找最能解释明暗的方向（`src/lib/lightFit.ts`）。脸上看不出方向时沿用模型的回答，页面会注明是估计值。
+- 每张约 8-10 秒。目前用 7 张生成的人像与 1 张真实照片（以及它的镜像、裁剪、变暗、偏色与低画质版本）检验过，其他照片请对照检查。
+- 修正照片不使用任何模型：比较两张照片的明暗分布与灰色部分的偏色（`src/lib/photoLook.ts`），脸不会被调得比参考照片更亮。

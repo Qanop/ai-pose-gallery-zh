@@ -11,7 +11,7 @@ import en from '../src/i18n/locales/en'
 import th from '../src/i18n/locales/th'
 import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose } from '../src/lib/poseDescription'
 import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
-import { cleanDescription, DESCRIBE_LOADER, describeLanguage, describeWorkflow, withDescription } from '../src/lib/describe'
+import { cleanDescription, cutLegsWorkflow, DESCRIBE_LOADER, describeLanguage, describeWorkflow, withDescription } from '../src/lib/describe'
 import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
 import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAngles, newMyPose, replacePoseImage } from '../src/lib/poseAngles'
 import { angleCamera, bodyWorkflow, facing, leanOnFloor, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
@@ -752,6 +752,8 @@ test('uploaded pictures are described by the local model', () => {
   const long = cleanDescription(Array.from({ length: 80 }, (_, i) => `phrase ${i}`).join(', '), 'scene', ', ')
   assert.ok(long.length <= 300 && /phrase \d+$/.test(long))
   assert.equal(cleanDescription(' . ', 'scene', ', '), '')
+  assert.equal(cleanDescription('Long white gloves with lace, white gloves, red boots', 'outfit', ', '), 'Long white gloves with lace, red boots')
+  assert.equal(cleanDescription('one leg bent on the ground, one leg bent, looking up', 'pose', ', '), 'one leg bent on the ground, one leg bent, looking up')
 })
 
 test('an automatic description never replaces what somebody typed meanwhile', () => {
@@ -764,4 +766,26 @@ test('an automatic description never replaces what somebody typed meanwhile', ()
 test('choosing a body position replaces the automatic one', () => {
   assert.equal(setBodyPose('Sitting on the floor, one hand on the head', 'Kneeling', ['Standing', 'Kneeling'], ', '), 'Kneeling, one hand on the head')
   assert.equal(setBodyPose('one hand on the head', 'Kneeling', ['Standing', 'Kneeling'], ', '), 'Kneeling, one hand on the head')
+})
+
+test('a photo that ends above the feet gets shaded whole figures', () => {
+  const { answer } = cutLegsWorkflow('a.png')
+  assert.match(answer.inputs.prompt, /feet of the main person/)
+  assert.ok(answer.inputs.max_length < 20)
+  assert.match(describeWorkflow('a.png', 'pose', 'en').answer.inputs.prompt, /body pose/, 'the description keeps its own question')
+
+  const photo: PosePhoto = { id: 'p', name: 'Photo', url: 'data:image/png;base64,AA==', aspect: '3:4', proposals: [], hint: 'sitting on the floor' }
+  const flux = comfyConfig('flux2klein_3img')
+  const [whole] = proposalJobs({ ...photo, cut: true }, 1, flux)
+  assert.match(whole.prompt!, /whole body from head to toes/)
+  assert.match(whole.prompt!, /sitting on the floor/)
+  assert.doesNotMatch(proposalJobs(photo, 1, flux)[0].prompt!, /shop mannequin/)
+  assert.equal(proposalJobs({ ...photo, cut: true }, 1, flux, 0, 'My own text')[0].prompt, 'My own text')
+})
+
+test('cleaning a room names no furniture that the model could add', () => {
+  const scene: ScenePhoto = { id: 's', name: 'Room', url: 'data:image/png;base64,AA==', aspect: '3:4', proposals: [], cleanup: ['clutter'] }
+  const prompt = sceneJobs(scene, 1, comfyConfig('flux2klein_3img'))[0].prompt!
+  assert.match(prompt, /Add no new objects/)
+  assert.doesNotMatch(prompt, /\b(chairs?|sofas?|beds?|desks?|shelves)\b/i)
 })

@@ -300,20 +300,19 @@ export function buildRecipePrompt(recipe: RecipeState, stylePreset = 'realistic'
 }
 
 
-export function fileToDataUrl(file: File): Promise<string> {
+export function fileToDataUrl(file: File, maxSide = 1024, type = 'image/png'): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onerror = () => reject(new Error('读取文件失败'))
     reader.onload = () => {
       const img = new Image()
       img.onload = () => {
-        const maxSide = 1024
         const scale = Math.min(1, maxSide / Math.max(img.width, img.height))
         const c = document.createElement('canvas')
         c.width = Math.round(img.width * scale)
         c.height = Math.round(img.height * scale)
         c.getContext('2d')!.drawImage(img, 0, 0, c.width, c.height)
-        resolve(c.toDataURL('image/png'))
+        resolve(c.toDataURL(type, 0.95))
       }
       img.onerror = () => reject(new Error('解析图片失败'))
       img.src = reader.result as string

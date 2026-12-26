@@ -40,7 +40,7 @@ function useBurst({ set, shots, blockers, checking }: Pick<Props, 'set' | 'shots
 
 function StartButton({ burst, start, checking, className }: { burst: ReturnType<typeof useBurst>; start: StartJobs; checking: boolean; className?: string }) {
   return (
-    <Button className={cn('h-11 font-semibold', className)} disabled={!burst.all.length || burst.blocked} onClick={() => void start('shot', burst.build)}>
+    <Button className={cn('h-auto min-h-11 font-semibold whitespace-normal', className)} disabled={!burst.all.length || burst.blocked} onClick={() => void start('shot', burst.build)}>
       {checking ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <CameraIcon />}{checking ? t('正在检查 ComfyUI…') : t('开始连拍（{n} 张）', { n: burst.all.length })}
     </Button>
   )
@@ -127,7 +127,7 @@ export function BurstPanel({ set, shots, blockers, start, checking, startError }
           )}
           <StartButton burst={burst} start={start} checking={checking} className="w-full" />
           {missing.length > 0 && missing.length < all.length && (
-            <Button variant="outline" className="w-full" disabled={burst.blocked} onClick={() => void start('shot', (config) => build(config, true))}>
+            <Button variant="outline" className="h-auto min-h-9 w-full whitespace-normal" disabled={burst.blocked} onClick={() => void start('shot', (config) => build(config, true))}>
               {t('只拍缺少的（{n} 张）', { n: missing.length })}
             </Button>
           )}

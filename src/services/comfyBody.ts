@@ -2,13 +2,15 @@
 import {
   type BodyCamera, type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, leanOnFloor, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody,
 } from '@/lib/bodyCamera'
-import { cleanDescription, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow } from '@/lib/describe'
+import { cleanDescription, cutLegsWorkflow, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow } from '@/lib/describe'
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
 import { FLUX2_KLEIN_SINGLE_IMAGE, loadImage } from '@/services/aiShared'
 import type { Angle } from '@/lib/poseAngles'
 import { poseImagePath } from '@/lib/recipeImages'
 import { bestSpot, measureRoom, placeBody, readGlb, ROOM_LOADER, type RoomMesh, roomWorkflow, type RoomSpace, seenFrom } from '@/lib/room'
 import { FILL_PROMPT, fillGaps, isSteep, knownPixels, type Pixels, redrawRoom, steepCamera } from '@/lib/roomCamera'
+import { fitLight } from '@/lib/lightFit'
+import { faceBox, faceStops, type LightReading, lightWorkflow, readAnswers, surfaceWorkflow } from '@/lib/lightSetup'
 import type { ApiConfig, PoseItem } from '@/types/gallery'
 
 const WAIT_MS = 5 * 60_000
@@ -73,6 +75,34 @@ export async function describePicture(config: ApiConfig, url: string, kind: Desc
   return words
 }
 
+/** How a photo is lit. Without MoGe the direction is only a guess of the model. */
+export async function readLight(config: ApiConfig, url: string): Promise<LightReading> {
+  const image = await uploadToComfy(config, url, 'studio_light')
+  const outputs = await runComfyWorkflow(config, lightWorkflow(image))
+  const answer = (name: string) => String(outputs[name]?.text?.[0] ?? '')
+  const answers = { light: answer('light'), patches: answer('patches'), face: answer('face') }
+  if (!/SOURCE/i.test(answers.light)) throw new Error('[ComfyUI] no text')
+  const box = faceBox(answers.face)
+  if (!box) return readAnswers(answers, null)
+  if (!(await hasComfyModel(config, ROOM_LOADER))) return readAnswers(answers, null, faceStops(await pixels(url, 900), box))
+  const file = (await runComfyWorkflow(config, surfaceWorkflow(image, ROOM_LOADER))).surfaces?.images?.[0]
+  if (!file) throw new Error('[ComfyUI] no image')
+  const normals = await pixels(await blobToDataUrl(await comfyFile(config, file)))
+  // Both pictures need the same size, pixel on pixel.
+  const canvas = document.createElement('canvas')
+  canvas.width = normals.width
+  canvas.height = normals.height
+  const context = canvas.getContext('2d', { willReadFrequently: true })!
+  context.drawImage(await loadImage(url), 0, 0, canvas.width, canvas.height)
+  const photo = context.getImageData(0, 0, canvas.width, canvas.height)
+  return readAnswers(answers, fitLight(photo, normals, box), faceStops(photo, box))
+}
+
+export async function legsAreCut(config: ApiConfig, url: string): Promise<boolean> {
+  const outputs = await runComfyWorkflow(config, cutLegsWorkflow(await uploadToComfy(config, url, 'studio_words')))
+  return /^\W*outside/i.test(String(outputs.words?.text?.[0] ?? ''))
+}
+
 // --- Bodies ----------------------------------------------------------------------------------------------------
 
 async function renderAll(config: ApiConfig, image: string, tilt: number, renders: Record<string, BodyRender>): Promise<Record<string, string>> {
@@ -84,13 +114,14 @@ async function renderAll(config: ApiConfig, image: string, tilt: number, renders
   })))
 }
 
-async function pixels(url: string): Promise<ImageData> {
+export async function pixels(url: string, maxSide = Infinity): Promise<ImageData> {
   const image = await loadImage(url)
   const canvas = document.createElement('canvas')
-  canvas.width = image.width
-  canvas.height = image.height
+  const scale = Math.min(1, maxSide / Math.max(image.width, image.height))
+  canvas.width = Math.round(image.width * scale)
+  canvas.height = Math.round(image.height * scale)
   const context = canvas.getContext('2d', { willReadFrequently: true })!
-  context.drawImage(image, 0, 0)
+  context.drawImage(image, 0, 0, canvas.width, canvas.height)
   return context.getImageData(0, 0, canvas.width, canvas.height)
 }
 
@@ -145,7 +176,7 @@ export async function readBodyFrom(config: ApiConfig, picture: string, guess: nu
     // ComfyUI still has the body, so looking at it again takes less than a second.
     views = await probe(tilt)
   }
-  const [frontDots, sideDots, front, side] = await Promise.all([views.frontDots, views.sideDots, views.front, views.side].map(pixels))
+  const [frontDots, sideDots, front, side] = await Promise.all([views.frontDots, views.sideDots, views.front, views.side].map((url) => pixels(url)))
   const [a, b] = [bodyBox(front), bodyBox(side)]
   if (!a || !b) throw new Error('No body found')
   return { image, body: readBody(tilt, { front: findDots(frontDots), side: findDots(sideDots) }, { front: a, side: b }) }

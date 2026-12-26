@@ -11,10 +11,12 @@ interface Props {
   /** Name of a picture whose file name says nothing. */
   fallbackName: string
   disabled?: boolean
+  /** Keeps a photo that will be downloaded again larger than a reference picture. */
+  large?: boolean
   onAdd: (photo: SourcePhoto) => Promise<void>
 }
 
-export function PhotoDrop({ label, fallbackName, disabled, onAdd }: Props) {
+export function PhotoDrop({ label, fallbackName, disabled, large, onAdd }: Props) {
   const [reading, setReading] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -24,7 +26,7 @@ export function PhotoDrop({ label, fallbackName, disabled, onAdd }: Props) {
     setReading(true)
     try {
       for (const file of images) {
-        const url = await fileToDataUrl(file)
+        const url = await (large ? fileToDataUrl(file, 3072, 'image/jpeg') : fileToDataUrl(file))
         const { width, height } = await loadImage(url)
         await onAdd({ id: crypto.randomUUID(), name: photoName(file.name) || fallbackName, url, aspect: photoAspect(width, height), proposals: [] })
       }

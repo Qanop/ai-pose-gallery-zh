@@ -25,6 +25,7 @@ export function RecipeDock() {
     pathname.startsWith('/photoshoot') ||
     pathname.startsWith('/extractor') ||
     pathname.startsWith('/backgrounds') ||
+    pathname.startsWith('/light') ||
     pathname.startsWith('/character-studio') ||
     pathname.startsWith('/settings') ||
     pathname.startsWith('/mcp-guide') ||
