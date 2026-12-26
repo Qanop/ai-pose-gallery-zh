@@ -379,6 +379,20 @@ test('shots ask for adult proportions unless the group follows the drawing', () 
   assert.equal(shotJob(recipe, withKey('gemini'), set, set.poses[0]).recipe.pose?.adultBody, false)
 })
 
+test('a close-up draws a part of the finished picture again', () => {
+  const config = comfyConfig('flux2klein_3img'), set = group().sets[0]
+  const nodes = (framing?: PoseItem['framing']) => JSON.parse(shotJob(recipe, config, set, { ...set.poses[0], framing }).config.comfyuiParams.workflowJson)
+  const [full, waist, top] = [nodes(), nodes('waist'), nodes('top')]
+  assert.equal(full['81'] ?? waist['81'], undefined)
+  assert.equal(top['81'].class_type, 'ImageCrop')
+  assert.deepEqual(top['80'].inputs.image, full['49'].inputs.images, 'starts from the finished picture')
+  assert.deepEqual(top['49'].inputs.images, ['93', 0])
+  assert.match(top['84'].inputs.text, /realistic photo.*between shoulders and waist/)
+  const { prompt } = shotJob(recipe, config, set, { ...set.poses[0], framing: 'top' })
+  assert.match(prompt, /framed from the waist up/)
+  assert.doesNotMatch(prompt, /knees and feet stay/)
+})
+
 test('a fixed shot is compared with its original, any other one with the shot before it', () => {
   const at = (id: string, createdAt: number, extra: Partial<Shot> = {}): Shot => ({ ...shot('a'), id, createdAt, ...extra })
   const shots = [at('4', 4, { fixOf: '1' }), at('3', 3), at('2', 2), at('1', 1), { ...shot('b'), createdAt: 0 }]

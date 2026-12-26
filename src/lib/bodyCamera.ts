@@ -45,6 +45,13 @@ export interface BodyCamera {
   fov: number
 }
 
+/** Where a camera sees a point, in pixels, and how large one meter is there. */
+export function seenAt({ eye, axes, fov }: BodyCamera, point: Vec3, width: number, height: number): { x: number; y: number; meter: number } {
+  const [x, y, z] = axes.map((axis) => dot(axis, [point[0] - eye[0], point[1] - eye[1], point[2] - eye[2]]))
+  const meter = height / 2 / Math.tan((fov * Math.PI) / 360) / Math.max(-z, 0.1)
+  return { x: width / 2 + x * meter, y: height / 2 - y * meter, meter }
+}
+
 /** What the app has to know about a body to place cameras around it. */
 export interface BodyReading {
   /** How far the camera of the picture looked down, in degrees. */

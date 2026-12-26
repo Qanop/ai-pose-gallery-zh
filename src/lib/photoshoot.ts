@@ -1,11 +1,12 @@
 // Pure photoshoot logic: pose groups, burst jobs and photo-to-mannequin proposals. No network, no storage.
 import type { Joints, Look } from '@/lib/bodyFigure'
+import { closeUpPrompt, type Framing, isCloseUp } from '@/lib/framing'
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
+import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -194,6 +195,11 @@ export function movePose(state: PhotoshootState, id: string, poseId: string, ste
 }
 
 /** Poses without a depth map stay on the mannequin. */
+export function setAllFraming(state: PhotoshootState, id: string, framing?: Framing): PhotoshootState {
+  const set = state.sets.find((item) => item.id === id)
+  return set ? patchSet(state, id, { poses: set.poses.map((pose) => ({ ...pose, framing })) }) : state
+}
+
 export function setAllDepth(state: PhotoshootState, id: string, useDepth: boolean): PhotoshootState {
   const set = state.sets.find((item) => item.id === id)
   return set ? patchSet(state, id, { poses: set.poses.map((pose) => ({ ...pose, useDepth: useDepth && poseHasDepth(pose) })) }) : state
@@ -282,8 +288,8 @@ function withScene(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null)
 }
 
 /** The automatic prompt of a group, before the slots are filled. */
-export function groupTemplate(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null): string {
-  return shotPromptTemplate(withScene(recipe, config, set), config, { steps: set?.steps, adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)), age: set?.age })
+export function groupTemplate(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null, framing?: Framing): string {
+  return shotPromptTemplate(withScene(recipe, config, set), config, { steps: set?.steps, adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)), age: set?.age, framing })
 }
 
 function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
@@ -304,7 +310,7 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
   const scene = scenePicture(config, set)
   const room = poseRoom(config, set, pose)
   const [first, dressing] = family === 'flux' && canSplitSteps(recipe, config) ? promptSteps(full) : [full, undefined]
-  const ordered = poseFirstConfig(config, dressing, { characterSheet: Boolean(effectiveRecipe(recipe).character), scene: scene !== undefined && !room })
+  const ordered = poseFirstConfig(config, dressing, { characterSheet: Boolean(effectiveRecipe(recipe).character), scene: scene !== undefined && !room, closeUp: isCloseUp(pose.framing) ? closeUpPrompt(pose.framing!, pictureOf(config)) : undefined })
   return {
     label: pose.姿势名称,
     recipe: {
@@ -326,7 +332,7 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
 }
 
 export function groupShotPrompt(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
-  return fillGroupPrompt(set.prompts?.[promptFamily(config)] ?? groupTemplate(recipe, config, set), recipe, config, set, pose)
+  return fillGroupPrompt(set.prompts?.[promptFamily(config)] ?? groupTemplate(recipe, config, set, pose.framing), recipe, config, set, pose)
 }
 
 /** A prompt fits another shot only with the same image order and the same scene picture. */

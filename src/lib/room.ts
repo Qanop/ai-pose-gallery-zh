@@ -1,7 +1,7 @@
 // The space of a scene, measured by MoGe 2 from one picture: where the floor is, how far things are, and where a
 // person fits. Lengths are meters. In room coordinates the camera stands at the origin of the floor plan: x to the
 // right, y up from the floor, z towards the viewer, so everything in the picture has a negative z.
-import { add, type BodyCamera, type BodyReading, cross, dot, type Mat3, unit, type Vec3 } from '@/lib/bodyCamera'
+import { add, type BodyCamera, type BodyReading, cross, dot, type Mat3, seenAt, unit, type Vec3 } from '@/lib/bodyCamera'
 
 export interface Spot { x: number; z: number }
 
@@ -184,10 +184,8 @@ export function placeBody(room: RoomSpace, body: BodyReading, spot: Spot): Place
   // The corners of the box around the body, as the camera sees them.
   const corners = [0, 1, 2, 3, 4, 5, 6, 7].map((n): [number, number] => {
     const corner: Vec3 = [n & 1 ? body.max[0] : body.min[0], n & 2 ? body.max[1] : body.min[1], n & 4 ? body.max[2] : body.min[2]]
-    const seen: Vec3 = [corner[0] - camera.eye[0], corner[1] - camera.eye[1], corner[2] - camera.eye[2]]
-    const [x, y, z] = camera.axes.map((axis) => dot(axis, seen))
-    const near = Math.min(z, -0.1)
-    return [room.width / 2 + (x / -near) * room.focal, room.height / 2 - (y / -near) * room.focal]
+    const { x, y } = seenAt(camera, corner, room.width, room.height)
+    return [x, y]
   })
   const [left, right] = [Math.min(...corners.map(([x]) => x)), Math.max(...corners.map(([x]) => x))]
   const [topmost, bottom] = [Math.min(...corners.map(([, y]) => y)), Math.max(...corners.map(([, y]) => y))]

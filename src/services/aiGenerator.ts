@@ -4,7 +4,8 @@ import type { ApiConfig, ImageProviderId, PoseItem, RecipeState } from '@/types/
 import { resolveGptSize } from '@/lib/gptImageSizes'
 import { getGptInputFidelity } from '@/lib/gptImageCapabilities'
 import { applyWorkflowOverrides, getWorkflowImages, validateReferenceCombinations, workflowIdentity, type ComfyObjectInfo } from '@/lib/comfyWorkflowParameters'
-import { adultPoseImage } from '@/lib/poseImage'
+import { adultPoseImage, drawnHead, framePicture, outfitPicture, type PosePicture } from '@/lib/poseImage'
+import { CLOSE_UP, promptFamily } from '@/lib/shotPrompt'
 import { poseImagePath } from '@/lib/recipeImages'
 import {
   ComfySubmissionRejectedError,
@@ -721,7 +722,18 @@ async function trackComfyTask(params: {
   }
 }
 
-async function placedPose(config: ApiConfig, pose: PoseItem, report: (p: GenerationProgress) => void): Promise<string> {
+/** The pose picture, cut to the shot size. When the head cannot be found, only the prompt asks for that size. */
+async function framedPose(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
+  const url = pose.adultBody ? await adultPoseImage(pose) : poseImagePath(pose)
+  // Two people in one picture do not share a head to frame.
+  if (!pose.framing || pose.id.startsWith('pair')) return { url }
+  const { width, height } = await loadImage(url)
+  const head = (pose.fromBody ? null : await drawnHead(pose, width, height))
+    ?? (await import('@/services/comfyBody').then(({ headOfPose }) => headOfPose(config, pose, width, height)).catch(() => null))
+  return head ? framePicture(url, pose.framing, head, width, height) : { url }
+}
+
+async function placedPose(config: ApiConfig, pose: PoseItem, report: (p: GenerationProgress) => void): Promise<PosePicture> {
   report({ stage: 'upload', message: '正在按真实尺寸把人物放进场景…' })
   return (await import('@/services/comfyBody')).roomPoseImage(config, pose)
 }
@@ -767,6 +779,8 @@ async function generateWithComfyUi(params: {
 
   // 1. 按映射槽位上传参考图并注入节点
   const active = effectiveRecipe(recipe)
+  const posePicture = active.pose ? await (active.pose.room ? placedPose(config, active.pose, report) : framedPose(config, active.pose)) : null
+  const costumePicture = active.costume ? active.costume.预览图 || active.costume.原图 || active.costume.缩略图 : null
   const slotUploads: Array<{ nodeId: string; src: string | null; prefix: string; label: string }> = [
     {
       nodeId: cp.portraitNodeId,
@@ -780,13 +794,13 @@ async function generateWithComfyUi(params: {
     },
     {
       nodeId: cp.costumeNodeId,
-      src: active.costume ? active.costume.预览图 || active.costume.原图 || active.costume.缩略图 : null,
+      src: costumePicture && active.pose?.framing && promptFamily(config) === 'flux' ? await outfitPicture(costumePicture, active.pose.framing) : costumePicture,
       prefix: 'studio_costume',
       label: '服装',
     },
     {
       nodeId: cp.poseNodeId,
-      src: active.pose ? (active.pose.room ? await placedPose(config, active.pose, report) : active.pose.adultBody ? await adultPoseImage(active.pose) : poseImagePath(active.pose)) : null,
+      src: posePicture?.url ?? null,
       prefix: 'studio_pose',
       label: '姿势',
     },
@@ -834,6 +848,12 @@ async function generateWithComfyUi(params: {
     report({ stage: 'upload', message: '正在上传参考拼图…' })
     const stitchedDataUrl = await stitchRecipeCanvas(recipe)
     workflow[cp.stitchedNodeId].inputs.image = await uploadImageToComfy(baseUrl, stitchedDataUrl, 'studio_stitched', apiKey)
+  }
+
+  const crop = workflow[CLOSE_UP.node]
+  if (posePicture?.closeUp && crop?.class_type === 'ImageCrop') {
+    const { x, y, width, height } = posePicture.closeUp
+    Object.assign(crop.inputs, { x: Math.round(x * CLOSE_UP.width), y: Math.round(y * CLOSE_UP.height), width: Math.round(width * CLOSE_UP.width), height: Math.round(height * CLOSE_UP.height) })
   }
 
   // 2. 注入提示词节点

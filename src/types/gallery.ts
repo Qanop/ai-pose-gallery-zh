@@ -1,4 +1,5 @@
 import type { Joints } from '@/lib/bodyFigure'
+import type { Framing } from '@/lib/framing'
 import type { RoomSpace, Spot } from '@/lib/room'
 
 export interface PoseItem {
@@ -16,6 +17,8 @@ export interface PoseItem {
   fromBody?: boolean
   /** Joints of a figure that is drawn instead of a 3D body, when the photo alone was not enough. */
   figure?: Joints
+  /** Poses of a group: how much of the person the shot shows. Missing means all of it. */
+  framing?: Framing
   /** Shots only: the measured scene in which the pose is placed at its real size, see roomPoseImage(). */
   room?: { id: string; url: string; space: RoomSpace; spot?: Spot }
   id: string

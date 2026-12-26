@@ -25,6 +25,19 @@ export function readJoints(front: Spots, side: Spots): Joints | null {
   return joints as Joints
 }
 
+export interface BodyEnds { head: Vec3; hips: Vec3 }
+
+/** The middle of the head and of the hips, also when some joints are hidden in the drawing. */
+export function bodyEnds(front: Spots, side: Spots, { min, max }: Pick<BodyReading, 'min' | 'max'>): BodyEnds {
+  const middle = (...names: Joint[]) => {
+    const seen = names.flatMap((name) => { const [a, b] = [front[name], side[name]]; return a && b ? [probePoint(a, b)] : [] })
+    return seen.length ? times(seen.reduce(add), 1 / seen.length) : null
+  }
+  const hips = middle('hipR', 'hipL') ?? mix(min, max, 0.5)
+  const neck = middle('neck') ?? middle('shoulderR', 'shoulderL')
+  return { hips, head: middle('earR', 'earL') ?? middle('nose', 'eyeR', 'eyeL') ?? (neck ? add(neck, times(unit(minus(neck, hips)), 0.2)) : [hips[0], max[1] - 0.12, hips[2]]) }
+}
+
 const minus = (a: Vec3, b: Vec3) => add(a, times(b, -1))
 const times = (a: Vec3, k: number): Vec3 => [a[0] * k, a[1] * k, a[2] * k]
 const mix = (a: Vec3, b: Vec3, t: number) => add(a, times(minus(b, a), t))
@@ -137,9 +150,9 @@ export function poseWords(joints: Joints, folded: boolean, language: 'zh' | 'en'
   }
 }
 
-const ARMS = /\b(?:hands?|arms?|elbows?|forearms?|fingers?)\b|手|臂|肘/i
-const HEAD = /\b(?:head|face|facing|looking|eyes|gaze|chin)\b|头|脸|看|视线/i
-const LEGS = /\b(?:legs?|knees?|foot|feet|thighs?|ankles?)\b|腿|膝|脚/i
+export const ARMS = /\b(?:hands?|arms?|elbows?|forearms?|fingers?)\b|手|臂|肘/i
+export const HEAD = /\b(?:head|face|facing|looking|eyes|gaze|chin)\b|头|脸|看|视线/i
+export const LEGS = /\b(?:legs?|knees?|foot|feet|thighs?|ankles?)\b|腿|膝|脚/i
 
 /** Measured words take the place of what the model guessed about the head and about legs outside the photo. */
 export function measuredDescription(description: string, words: PoseWords, separator: string): string {

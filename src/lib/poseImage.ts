@@ -1,4 +1,5 @@
 // The pose image of a shot, redrawn with the proportions of an adult of about 160-175 cm.
+import { closeUpCut, type Cut, frameCut, type Framing, type HeadSpot, isCloseUp, OUTFIT_PART, shotAs } from '@/lib/framing'
 import { LIBRARY_HEADS } from '@/lib/poseHeads'
 import { figureBox, findHead, type HeadOval, headScale, neckPoint, type Pixels, shrinkHead, SLIM } from '@/lib/poseProportions'
 import { poseImagePath } from '@/lib/recipeImages'
@@ -8,6 +9,9 @@ import type { PoseItem } from '@/types/gallery'
 const MAX_SIDE = 1024
 /** The head is looked for in a small copy; LIBRARY_HEADS uses the same size. */
 const SEARCH_HEIGHT = 600
+/** Like a pose card. */
+const CUT_WIDTH = 900
+const SHAPE = 3 / 4
 
 function draw(image: CanvasImageSource, width: number, height: number): CanvasRenderingContext2D {
   const canvas = document.createElement('canvas')
@@ -28,6 +32,56 @@ function libraryHead(id: string): HeadOval | null {
   const [x, y, long, short, degrees] = known
   const angle = (degrees * Math.PI) / 180
   return { x, y, long, short, dx: Math.cos(angle), dy: Math.sin(angle) }
+}
+
+/** The head of a line drawing, after adultPoseImage() when `pose.adultBody` is set. Null when it cannot be found. */
+export async function drawnHead(pose: PoseItem, width: number, height: number): Promise<HeadSpot | null> {
+  const drawing = await loadImage(poseImagePath(pose, false))
+  const small = pixelsOf(draw(drawing, Math.round((drawing.width / drawing.height) * SEARCH_HEIGHT), SEARCH_HEIGHT))
+  const head = libraryHead(pose.id) ?? findHead(small)
+  if (!head) return null
+  const neck = neckPoint(small, head)
+  const scale = pose.adultBody ? headScale(pose) : 1
+  const zoom = height / SEARCH_HEIGHT
+  const at = (x: number, y: number) => ({ x: x * (width / small.width), y: y * zoom })
+  const size = head.long * 2 * scale
+  return {
+    ...at(neck.x + (head.x - neck.x) * scale, neck.y + (head.y - neck.y) * scale), size: size * zoom,
+    hips: at(neck.x + neck.ux * size * 2.5, neck.y + neck.uy * size * 2.5),
+  }
+}
+
+/** The upper part of an outfit picture, as wide as it is. */
+export async function outfitPicture(url: string, framing: Framing): Promise<string> {
+  const { width, height } = await loadImage(url)
+  return cutPicture(url, { x: 0, y: 0, width, height: height * OUTFIT_PART[shotAs(framing)] }, width)
+}
+
+export interface PosePicture {
+  url: string
+  /** Close-ups: the part to enlarge once the picture is finished, as shares of it. */
+  closeUp?: Cut
+}
+
+/** The pose picture in the shot size of the pose. `head` and `within` are measured in a picture that is `width` wide. */
+export async function framePicture(url: string, framing: Framing, head: HeadSpot, width: number, height: number, within?: Cut): Promise<PosePicture> {
+  const cut = frameCut(shotAs(framing), head, width, height, SHAPE)
+  // A person on the floor can be smaller than the picture from the knees up.
+  const wide = within && within.height < cut.height ? within : cut
+  return { url: await cutPicture(url, wide, width), ...(isCloseUp(framing) && { closeUp: closeUpCut(framing, head, wide, SHAPE) }) }
+}
+
+/** Cuts a part out of a picture and enlarges it. `whole` is the width that `cut` was measured with. */
+async function cutPicture(url: string, cut: Cut, whole: number): Promise<string> {
+  const image = await loadImage(url)
+  const zoom = image.width / whole
+  const canvas = document.createElement('canvas')
+  canvas.width = CUT_WIDTH
+  canvas.height = Math.round((CUT_WIDTH * cut.height) / cut.width)
+  const context = canvas.getContext('2d')!
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(image, cut.x * zoom, cut.y * zoom, cut.width * zoom, cut.height * zoom, 0, 0, canvas.width, canvas.height)
+  return canvas.toDataURL('image/png')
 }
 
 export async function adultPoseImage(pose: PoseItem): Promise<string> {

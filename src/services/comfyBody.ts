@@ -1,11 +1,13 @@
 // Runs the 3D body workflow on ComfyUI: a picture goes in, the same body from any camera comes out.
 import {
-  type BodyCamera, type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, leanOnFloor, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody,
+  type BodyCamera, type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, leanOnFloor, orbit, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody, seenAt, type Vec3,
 } from '@/lib/bodyCamera'
 import { cleanDescription, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow, lookWorkflow, posePhotoWorkflow } from '@/lib/describe'
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
 import { FLUX2_KLEIN_SINGLE_IMAGE, loadImage } from '@/services/aiShared'
-import { drawFigure, foldHiddenLeg, JOINT_COLORS, type Joints, measureFigure, readJoints, turnHead } from '@/lib/bodyFigure'
+import type { HeadSpot } from '@/lib/framing'
+import { framePicture, type PosePicture } from '@/lib/poseImage'
+import { type BodyEnds, bodyEnds, drawFigure, foldHiddenLeg, JOINT_COLORS, type Joints, measureFigure, readJoints, turnHead } from '@/lib/bodyFigure'
 import type { PosePhoto } from '@/lib/photoshoot'
 import type { Angle } from '@/lib/poseAngles'
 import { poseImagePath } from '@/lib/recipeImages'
@@ -178,10 +180,12 @@ export interface ReadBody {
   image: string
   body: BodyReading
   joints: Joints | null
+  ends: BodyEnds
   /** Drawn here from its joints instead of by ComfyUI. */
   figure?: Joints
 }
-export const figureBody = (figure: Joints): ReadBody => ({ image: '', body: measureFigure(figure), joints: figure, figure })
+const middleOf = (a: Vec3, b: Vec3) => a.map((value, i) => (value + b[i]) / 2) as Vec3
+export const figureBody = (figure: Joints): ReadBody => ({ image: '', body: measureFigure(figure), joints: figure, figure, ends: { head: middleOf(figure.earR, figure.earL), hips: middleOf(figure.hipR, figure.hipL) } })
 
 /** Uploads a picture of one person and measures the body in it. */
 export async function readBodyFrom(config: ApiConfig, picture: string, guess: number): Promise<ReadBody> {
@@ -203,7 +207,9 @@ export async function readBodyFrom(config: ApiConfig, picture: string, guess: nu
   const [frontDots, sideDots, front, side] = await Promise.all([views.frontDots, views.sideDots, views.front, views.side].map((url) => pixels(url)))
   const [a, b] = [bodyBox(front), bodyBox(side)]
   if (!a || !b) throw new Error('No body found')
-  return { image, body: readBody(tilt, { front: findDots(frontDots), side: findDots(sideDots) }, { front: a, side: b }), joints: readJoints(findDots(frontDots, JOINT_COLORS), findDots(sideDots, JOINT_COLORS)) }
+  const body = readBody(tilt, { front: findDots(frontDots), side: findDots(sideDots) }, { front: a, side: b })
+  const joints = [findDots(frontDots, JOINT_COLORS), findDots(sideDots, JOINT_COLORS)] as const
+  return { image, body, joints: readJoints(...joints), ends: bodyEnds(...joints, body) }
 }
 
 /** Words that say what a person sits on when it is not the floor. */
@@ -304,7 +310,7 @@ export async function measureScene(config: ApiConfig, url: string): Promise<Room
 
 /** Kept until the page is reloaded; every shot of a burst and every retake can use them again. */
 const bodies = new Map<string, Promise<ReadBody>>()
-const placed = new Map<string, Promise<string>>()
+const placed = new Map<string, Promise<PosePicture>>()
 const uploads = new Map<string, Promise<string>>()
 const views = new Map<string, Promise<string>>()
 const meshes = new Map<string, Promise<RoomMesh>>()
@@ -367,7 +373,35 @@ function steepView(config: ApiConfig, pose: PoseItem, body: BodyReading) {
   return { camera, scene: () => steepScene(config, pose.room!, camera) }
 }
 
-async function place(config: ApiConfig, pose: PoseItem): Promise<string> {
+/** With hair, in meters. */
+const HEAD_SIZE = 0.24
+
+function headIn({ ends }: ReadBody, camera: BodyCamera, width: number, height: number): HeadSpot {
+  const head = seenAt(camera, ends.head, width, height)
+  return { x: head.x, y: head.y, size: head.meter * HEAD_SIZE, hips: seenAt(camera, ends.hips, width, height) }
+}
+
+/** Where the head is in a pose picture that is no line drawing. The 3D body is seen like in the picture and laid over it. */
+export async function headOfPose(config: ApiConfig, pose: PoseItem, width: number, height: number): Promise<HeadSpot | null> {
+  if (!(await canReadBodies(config))) return null
+  const read = await bodyOf(config, pose)
+  const { min, max } = read.body
+  const size = Math.hypot(...max.map((value, i) => value - min[i]))
+  const camera = orbit(middleOf(min, max), 0, read.body.tilt, 4, Math.min(90, size * 18))
+  const view = { width: 480, height: 640 }
+  const [body, picture] = await Promise.all([
+    renderBody(config, read, { view: { camera, ...view } }).then((images) => pixels(images.view)),
+    pixels(poseImagePath(pose, false), 640),
+  ])
+  const [from, to] = [bodyBox(body), bodyBox(picture)]
+  if (!from || !to) return null
+  const zoom = ((to.bottom - to.top) / (from.bottom - from.top)) * (height / picture.height)
+  const lay = ({ x, y }: { x: number; y: number }) => ({ x: (to.left * width) / picture.width + (x - from.left) * zoom, y: (to.top * height) / picture.height + (y - from.top) * zoom })
+  const head = headIn(read, camera, view.width, view.height)
+  return { ...lay(head), size: head.size * zoom, hips: lay(head.hips) }
+}
+
+async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
   const room = pose.room!
   const read = await bodyOf(config, pose)
   const { body } = read
@@ -375,22 +409,29 @@ async function place(config: ApiConfig, pose: PoseItem): Promise<string> {
   const steep = steepView(config, pose, body)
   if (steep) {
     const background = await steep.scene()
-    return (await renderBody(config, read, { view: { camera: seenFrom(body, spot, steep.camera), width: CARD.width, height: CARD.height, background } })).view
+    const camera = seenFrom(body, spot, steep.camera)
+    const zoom = pose.framing ? 2 : 1
+    const { view } = await renderBody(config, read, { view: { camera, width: CARD.width * zoom, height: CARD.height * zoom, background } })
+    return pose.framing ? framePicture(view, pose.framing, headIn(read, camera, CARD.width, CARD.height), CARD.width, CARD.height) : { url: view }
   }
   const background = await sceneUpload(config, room)
   const { camera, crop } = placeBody(room.space, body, spot)
   // Large enough that the used part has the size of a pose card.
-  const zoom = Math.min(2.5, CARD_HEIGHT / (crop.height * room.space.height))
+  const zoom = pose.framing ? 2.5 : Math.min(2.5, CARD_HEIGHT / (crop.height * room.space.height))
   const width = Math.round((room.space.width * zoom) / 8) * 8, height = Math.round((room.space.height * zoom) / 8) * 8
   const { view } = await renderBody(config, read, { view: { camera, width, height, background } })
+  if (pose.framing) {
+    const within = { x: crop.x * width, y: crop.y * height, width: crop.width * width, height: crop.height * height }
+    return framePicture(view, pose.framing, headIn(read, camera, width, height), width, height, within)
+  }
   const canvas = document.createElement('canvas')
   canvas.width = CARD.width
   canvas.height = CARD.height
   canvas.getContext('2d')!.drawImage(await loadImage(view), crop.x * width, crop.y * height, crop.width * width, crop.height * height, 0, 0, CARD.width, CARD.height)
-  return canvas.toDataURL('image/png')
+  return { url: canvas.toDataURL('image/png') }
 }
 
-const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([poseImagePath(pose, false), pose.角度, room!.id, room!.url.length, room!.spot])
+const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([pose.framing, poseImagePath(pose, false), pose.角度, room!.id, room!.url.length, room!.spot])
 const placeOnce = (config: ApiConfig, pose: PoseItem) => remember(placed, `${config.providers.comfyui.baseUrl}|${placedKey(pose)}`, () => place(config, pose))
 
 /**
@@ -408,7 +449,7 @@ export function prepareRoomPoses(config: ApiConfig, poses: PoseItem[]) {
 }
 
 /** The pose as a gray figure in its scene, at the size it really has there. */
-export async function roomPoseImage(config: ApiConfig, pose: PoseItem): Promise<string> {
+export async function roomPoseImage(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
   await preparing
   return placeOnce(config, pose)
 }

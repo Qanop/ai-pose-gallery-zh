@@ -5,9 +5,11 @@ import { Field, Section } from '@/components/common/FormSection'
 import type { OpenZoom } from '@/components/common/useImageZoom'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 import { poseName, t, term } from '@/i18n'
-import { burstJobs, depthJob, describePose, movePose, patchPose, patchSet, photoAspect, type PoseSet, removePose, setAllDepth, type Shot } from '@/lib/photoshoot'
+import { burstJobs, depthJob, describePose, movePose, patchPose, patchSet, photoAspect, type PoseSet, removePose, setAllDepth, setAllFraming, type Shot } from '@/lib/photoshoot'
+import { type Framing, FRAMINGS } from '@/lib/framing'
 import { poseHasDepth, poseImagePath, poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
 import { poseText, promptFamily } from '@/lib/shotPrompt'
 import { cn } from '@/lib/utils'
@@ -25,6 +27,23 @@ interface Props {
   canShoot: boolean
   start: StartJobs
   onZoom: OpenZoom
+}
+
+const framingText = (framing: Framing) => ({
+  knees: t('七分身（膝盖以上）'), waist: t('半身（腰部以上）'), close: t('特写（头与肩）'), face: t('脸部特写'), top: t('细节：上衣（胸前）'), belt: t('细节：腰部'), skirt: t('细节：裙子与短裤（胯部）'),
+})[framing]
+
+/** `value` undefined shows the label instead of a choice. */
+function FramingSelect({ label, value, onChange, className }: { label: string; value?: Framing | 'full'; onChange: (framing?: Framing) => void; className?: string }) {
+  return (
+    <Select value={value ?? ''} onValueChange={(next) => next && onChange(FRAMINGS.find((framing) => framing === next))}>
+      <SelectTrigger size="sm" className={className} aria-label={label}><SelectValue placeholder={label} /></SelectTrigger>
+      <SelectContent>
+        <SelectItem value="full">{t('全身')}</SelectItem>
+        {FRAMINGS.map((framing) => <SelectItem key={framing} value={framing}>{framingText(framing)}</SelectItem>)}
+      </SelectContent>
+    </Select>
+  )
 }
 
 export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Props) {
@@ -93,6 +112,7 @@ export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Prop
             <Button size="sm" variant="outline" onClick={() => void updatePhotoshoot((state) => setAllDepth(state, set.id, true))}>{t('全部用深度图')}</Button>
           </>
         )}
+        {set && poses.length > 1 && <FramingSelect label={t('全部景别')} onChange={(framing) => void updatePhotoshoot((state) => setAllFraming(state, set.id, framing))} />}
         {hidden > 0 && <span className="text-xs text-muted-foreground">{t('安全模式已隐藏 {n} 个 18+ 姿势，连拍时会跳过', { n: hidden })}</span>}
       </div>
 
@@ -142,6 +162,7 @@ export function PoseSetPanel({ sets, set, shots, canShoot, start, onZoom }: Prop
                     void updatePhotoshoot((state) => patchPose(state, set.id, pose.id, pose.source === 'custom' ? describePose(value, t('照片姿势')) : { 姿势说明: value }))
                   }}
                 />
+                <FramingSelect label={t('景别：{name}', { name: poseName(pose) })} value={pose.framing ?? 'full'} onChange={(framing) => void updatePhotoshoot((state) => patchPose(state, set.id, pose.id, { framing }))} className="w-full min-w-0 text-xs" />
                 {hasDepth ? (
                   <div className="inline-flex rounded-md bg-muted p-0.5 text-xs">
                     {[false, true].map((useDepth) => (
