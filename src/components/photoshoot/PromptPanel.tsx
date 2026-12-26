@@ -23,7 +23,7 @@ export function PromptPanel({ set }: { set: PoseSet | null }) {
     <Section
       title={t('连拍提示词')}
       fold={{ ...fold, summary }}
-      desc={t('整组共用。{pose} 会换成每个姿势的描述，{scene} 会换成拍摄场景。', { pose: '{pose}', scene: '{scene}' })}
+      desc={t('整组共用。{pose} 会换成每个姿势的描述，{scene} 会换成拍摄场景，{light} 会换成所选布光。', { pose: '{pose}', scene: '{scene}', light: '{light}' })}
       className="@lg/section:grid-cols-1"
       actions={set && splitting && (
         <div role="group" aria-label={t('身体控制')} className="inline-flex rounded-lg bg-background p-0.5">

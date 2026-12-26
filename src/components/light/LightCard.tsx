@@ -1,4 +1,5 @@
-import { LoaderCircleIcon, ScanTextIcon, Trash2Icon } from 'lucide-react'
+import { Link } from '@tanstack/react-router'
+import { CameraIcon, CheckIcon, LoaderCircleIcon, ScanTextIcon, Trash2Icon } from 'lucide-react'
 import { useState } from 'react'
 import type { OpenZoom } from '@/components/common/useImageZoom'
 import { PhotoDrop } from '@/components/extractor/PhotoDrop'
@@ -7,8 +8,10 @@ import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { t } from '@/i18n'
 import { DEFAULT_LIGHT, type Gear, lightGuide, lightPattern, type LightReading, type LightSetup, mainSide, patternText, SOURCES, sourceText } from '@/lib/lightSetup'
+import { activeSet, groupLight } from '@/lib/photoshoot'
 import { cn } from '@/lib/utils'
 import { lightKey, patchLightSetup, readLightOf, updateLightSetups } from '@/store/lightStore'
+import { setGroupLight, usePhotoshoot } from '@/store/photoshootStore'
 import { useSpaceWork } from '@/store/spaceWork'
 import type { ApiConfig } from '@/types/gallery'
 import { LightDiagram } from './LightDiagram'
@@ -45,6 +48,8 @@ interface Props {
 export function LightCard({ setup, config, canRead, gear, onZoom }: Props) {
   const work = useSpaceWork()
   const [editing, setEditing] = useState(false)
+  const group = activeSet(usePhotoshoot().state)
+  const inBurst = group?.light?.id === setup.id
   const reading = Boolean(work[lightKey(setup.id, 'goal')])
   const light = setup.reading
   const pattern = light && patternText(lightPattern(light))
@@ -76,7 +81,13 @@ export function LightCard({ setup, config, canRead, gear, onZoom }: Props) {
                 <p className="text-sm text-muted-foreground">{[sourceText(light.source), light.hard ? t('硬光') : t('柔光'), ...(light.mixed ? [t('冷暖混合')] : [])].join(' · ')}</p>
                 <p className="mt-2 text-sm">{pattern.why}</p>
               </div>
-              <Button size="sm" variant="outline" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? t('完成更正') : t('更正解析结果')}</Button>
+              <div className="flex flex-wrap items-center gap-1.5">
+                <Button size="sm" variant={inBurst ? 'secondary' : 'default'} aria-pressed={inBurst} title={inBurst ? t('点击取消使用') : t('当前选组的每一张都按这种光拍摄')} onClick={() => void setGroupLight(inBurst ? undefined : groupLight(setup))}>
+                  {inBurst ? <CheckIcon /> : <CameraIcon />}{inBurst ? t('已用于「{name}」', { name: group?.name ?? '' }) : t('用于连拍')}
+                </Button>
+                {inBurst && <Button size="sm" variant="outline" asChild><Link to="/photoshoot">{t('前往写真连拍')}</Link></Button>}
+                <Button size="sm" variant="outline" aria-expanded={editing} onClick={() => setEditing(!editing)}>{editing ? t('完成更正') : t('更正解析结果')}</Button>
+              </div>
               {editing && (
                 <div className="grid gap-2 @sm/section:grid-cols-2">
                   {choices(light, (next) => patch({ reading: { ...light, ...next } })).map(({ label, value, options, onChange }) => (

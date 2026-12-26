@@ -178,6 +178,63 @@ export function sourceText(source: LightSource): string {
 /** Where the strongest light stands. */
 export const mainSide = (light: LightReading) => (isBounced(light) ? (light.back === 'right' ? 140 : -140) : light.even ? 0 : light.side)
 
+/** Naming a lamp or a window puts it in the picture, so the words are about the light only. */
+const LIGHT_NAMES: Record<LightSource, [string, string]> = {
+  window: ['daylight', '自然窗光'], sun: ['sunlight', '阳光'], sky: ['open daylight', '天空散射光'], softbox: ['studio light', '影棚光'],
+  flash: ['direct flash', '直射闪光'], ring: ['frontal beauty light', '正面环形光'], lamp: ['artificial light', '灯光'], mixed: ['artificial light', '多种灯光'],
+}
+const LEFT_RIGHT = { left: ['left', '左侧'], right: ['right', '右侧'] } as const
+
+/** The light for an image model: short facts about where it comes from and what it does to the person. */
+export function lightWords(light: LightReading, language: 'en' | 'zh'): string {
+  const en = language === 'en'
+  const say = (english: string, chinese: string) => (en ? english : chinese)
+  const { source, hard, height, even, stops, back, backdrop, mixed } = light
+  const bounced = isBounced(light)
+  const name = LIGHT_NAMES[source][en ? 0 : 1]
+  const at = (right: boolean) => LEFT_RIGHT[right ? 'right' : 'left'][en ? 0 : 1]
+  const [lit, dark] = [at(light.side > 0), at(light.side <= 0)]
+  const turn = Math.abs(light.side)
+  const from = even || turn < 20
+    ? say('from the camera', '从镜头方向照来')
+    : turn >= 160
+      ? say('from directly behind the person', '从人物正后方照来')
+      : turn < 70
+        ? say(`from the front ${lit} of the picture`, `从画面${lit}前方照来`)
+        : turn < 115
+          ? say(`from the ${lit} side of the picture`, `从画面${lit}照来`)
+          : say(`from behind the person on the ${lit}`, `从人物身后${lit}照来`)
+  const level = even ? '' : height < -15 ? say(', from below the face', '，低于脸部') : height >= 40 ? say(', high above the head', '，高于头顶') : height >= 13 ? say(', a little above the eyes', '，略高于眼睛') : ''
+  const quality = hard ? say('hard', '硬朗的') : say('soft', '柔和的')
+  const edges = hard ? say('Shadows and patches of light have crisp edges', '阴影与亮斑边缘清晰') : say('Shadows are soft and fade slowly', '阴影柔和，过渡缓慢')
+  const parts = bounced
+    ? [
+        say(`strong ${quality} ${name} from behind the person on the ${at(back === 'right')}`, `强烈${quality}${name}从人物身后${at(back === 'right')}照来`),
+        say(`It makes a bright glowing edge on the hair, shoulder and arm on the ${at(back === 'right')}`, `在${at(back === 'right')}的头发、肩膀与手臂上勾出明亮的轮廓`),
+        say(`The face is in the shade, softly lit by light reflected from the ${lit}`, `脸部处在阴影中，由${lit}的反射光柔和照亮`),
+        hard ? edges : '',
+      ]
+    : [
+        say(`${quality} ${name} ${from}${level}`, `${quality}${name}${from}${level}`),
+        even ? say('The face is lit evenly, almost without shadows', '脸部受光均匀，几乎没有阴影') : edges,
+        even || turn < 20 || stops < 1.5
+          ? ''
+          : stops < 3.2
+            ? say(`The ${dark} side of the face and body is clearly darker`, `脸与身体的${dark}明显较暗`)
+            : say(`The ${dark} side of the face and body falls into deep shadow`, `脸与身体的${dark}沉入深色阴影`),
+        back === 'none'
+          ? ''
+          : back === 'both'
+            ? say('Light from behind makes a bright edge on both sides of the hair and shoulders', '身后的光在头发与肩膀两侧勾出亮边')
+            : say(`Light from behind makes a bright edge on the hair and shoulder on the ${at(back === 'right')}`, `身后的光在${at(back === 'right')}的头发与肩膀上勾出亮边`),
+      ]
+  return [
+    ...parts,
+    backdrop === 'bright' ? say('The background is brighter than the person', '背景比人物亮') : backdrop === 'dark' ? say('The background is darker than the person', '背景比人物暗') : '',
+    mixed ? say('Warm and cool light meet in the picture', '画面中冷暖光并存') : '',
+  ].filter(Boolean).join(say('. ', '；'))
+}
+
 export interface GuideStep { title: string; text: string[] }
 
 /** How to build this light again, in the order of work. */

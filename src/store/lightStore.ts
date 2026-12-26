@@ -1,8 +1,10 @@
 import { t } from '@/i18n'
 import type { LightReading, LightSetup } from '@/lib/lightSetup'
 import { toast } from '@/lib/notifications'
+import { groupLight } from '@/lib/photoshoot'
 import type { ApiConfig } from '@/types/gallery'
 import { createPersistedStore } from './persistedStore'
+import { editGroupLight } from './photoshootStore'
 import { spaceService, track } from './spaceWork'
 
 const setups = createPersistedStore<LightSetup[]>('pose_atlas_light_v1', [])
@@ -10,7 +12,12 @@ const setups = createPersistedStore<LightSetup[]>('pose_atlas_light_v1', [])
 export const useLightSetups = setups.use
 export const updateLightSetups = (change: (list: LightSetup[]) => LightSetup[]) =>
   setups.update(change).catch(() => { toast.error(t('写真会话保存失败，请检查浏览器存储空间')) })
-export const patchLightSetup = (id: string, change: (setup: LightSetup) => LightSetup) => updateLightSetups((list) => list.map((item) => (item.id === id ? change(item) : item)))
+export async function patchLightSetup(id: string, change: (setup: LightSetup) => LightSetup) {
+  await updateLightSetups((list) => list.map((item) => (item.id === id ? change(item) : item)))
+  const setup = setups.get().find((item) => item.id === id)
+  const light = setup && groupLight(setup)
+  if (light) await editGroupLight(light)
+}
 
 export const lightKey = (id: string, whose: 'goal' | 'mine') => `light:${whose}:${id}`
 

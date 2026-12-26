@@ -10,6 +10,7 @@ export type PromptFamily = 'flux' | 'default'
 
 export const POSE_SLOT = '{pose}'
 export const SCENE_SLOT = '{scene}'
+export const LIGHT_SLOT = '{light}'
 
 export const promptFamily = (config: ApiConfig): PromptFamily =>
   config.activeProvider === 'comfyui' && config.comfyuiParams.workflowPreset.startsWith('flux2klein') ? 'flux' : 'default'
@@ -39,6 +40,9 @@ const FLUX_STYLES: Record<string, string> = {
   cyberpunk: 'cyberpunk, rainy neon night, cool and warm rim light, cinematic mood.',
   concept_sheet: 'full-body character concept art, pure white background, even light, clear outfit details.',
 }
+
+/** With a light of its own, the picture must not get a second one from the style. */
+const withoutLight = (style: string) => `${style.replace(/\.$/, '').split(', ').filter((part) => !/\blight(?:ing| box)?$/.test(part)).join(', ')}.`
 
 // Naming a chair or a box, even to forbid it, puts one in the picture.
 const SUPPORT_RULE = 'The body touches the floor directly, with soft contact shadows. The floor is one continuous, flat and empty surface.'
@@ -85,11 +89,27 @@ interface ShotOptions {
   /** Used only where canSetAge allows it. */
   age?: ModelAge
   framing?: Framing
+  /** The group has a light setup. */
+  light?: boolean
 }
 
 export const pictureOf = (config: ApiConfig) => (PHOTO_STYLES.has(config.stylePreset) ? 'realistic photo' : 'picture')
 
-function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult = true, place = false, age = 'young', framing }: ShotOptions): string {
+const LIGHT_LINES: Record<PromptFamily, string> = {
+  flux: `Light: ${LIGHT_SLOT}.`,
+  default: `布光：${LIGHT_SLOT}。人物与场景都以此布光为准。`,
+}
+
+/** An edited prompt from before the light was chosen gets its line too, next to the scene. */
+export function withLightLine(template: string, family: PromptFamily): string {
+  if (template.includes(LIGHT_SLOT)) return template
+  const lines = template.split('\n')
+  const scene = lines.findIndex((line) => line.includes(SCENE_SLOT)), step = lines.findIndex((line) => line.trim() === STEP_LINE)
+  lines.splice(scene >= 0 ? scene + 1 : step >= 0 ? step : lines.length, 0, LIGHT_LINES[family])
+  return lines.join('\n')
+}
+
+function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult = true, place = false, age = 'young', framing, light = false }: ShotOptions): string {
   const active = effectiveRecipe(recipe)
   const hair = active.portrait && active.portrait.source !== 'upload' && active.portrait.发型名称 !== '标准基础款' ? ` (${englishTerm(active.portrait.标题)})` : ''
   const outfit = active.costume && config.comfyuiParams.costumeNodeId !== 'none' ? active.costume : null
@@ -97,7 +117,8 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult
   const outfitWords = framing ? withoutShoes(allWords) : allWords
   const outfitName = outfitWords ? ` (${outfitWords})` : ''
   const picture = pictureOf(config)
-  const style = FLUX_STYLES[config.stylePreset] ? `Style: ${FLUX_STYLES[config.stylePreset]}` : ''
+  const look = FLUX_STYLES[config.stylePreset]
+  const style = look ? `Style: ${light ? withoutLight(look) : look}` : ''
   const person = active.character
     ? 'Image 2 is a character sheet that shows the same person several times. Keep the face, hairstyle, hair color and body proportions. Do not copy its layout, labels or panels.'
     : `The person has the face, hairstyle${hair} and hair color of image 2.`
@@ -115,7 +136,7 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult
     aged?.flux ?? '',
     adult && canBeAdult(config) && !active.character ? `The body is that of an adult fashion model, 170 cm tall: small head, long neck, wide shoulders${upper ? '' : ', long legs'}.` : '',
   ]
-  const scene = `Scene: ${SCENE_SLOT}. The whole series has the same place, light and colors.`
+  const scene = [`Scene: ${SCENE_SLOT}. The whole series has the same place, light and colors.`, ...(light ? [LIGHT_LINES.flux] : [])].join('\n')
   if (steps === 2 && canSplitSteps(recipe, config)) {
     return [
       ...body,
@@ -162,6 +183,7 @@ export function shotPromptTemplate(recipe: RecipeState, config: ApiConfig, optio
     ...(canSetAge(recipe) ? [AGE_WORDS[options.age ?? 'young'].default] : []),
     '同组写真：本图是同一组写真中的一张。整组的人物身份、发型、妆容、服装与配饰必须完全一致，只改变姿势与镜头角度。',
     `拍摄场景：${SCENE_SLOT}。整组使用同一场景、光线与色调。`,
+    ...(options.light ? [LIGHT_LINES.default] : []),
   ].join('\n')
 }
 
@@ -200,18 +222,18 @@ export function fillSlots(template: string, values: Record<string, string>): str
 export const takesScenePicture = (config: ApiConfig) => promptFamily(config) === 'flux' || ['gemini', 'gpt', 'qwen', 'doubao'].includes(config.activeProvider)
 
 /** Goes into the scene slot, so an edited prompt uses the picture too. `number` is its place among the FLUX.2 images. */
-export function scenePictureText(family: PromptFamily, number: number, words: string): string {
-  if (family === 'default') return `人物身处最后一张参考图所示的地点，建筑、地面、陈设、材质与颜色保持一致，该地点的光线自然照在人物身上；最后一张参考图只提供场景，其中的人物不出现${words && `。场景说明：${words}`}`
-  return `the place of image ${number} surrounds the person, with the same walls, ground, objects, materials and colors${words && ` (${words})`}. The light of that place falls on the person. The camera is at the same height as in image 1, so only a part of the place is visible, slightly out of focus behind the person`
+export function scenePictureText(family: PromptFamily, number: number, words: string, light = false): string {
+  if (family === 'default') return `人物身处最后一张参考图所示的地点，建筑、地面、陈设、材质与颜色保持一致${light ? '' : '，该地点的光线自然照在人物身上'}；最后一张参考图只提供场景，其中的人物不出现${words && `。场景说明：${words}`}`
+  return `the place of image ${number} surrounds the person, with the same walls, ground, objects, materials and colors${words && ` (${words})`}.${light ? '' : ' The light of that place falls on the person.'} The camera is at the same height as in image 1, so only a part of the place is visible, slightly out of focus behind the person`
 }
 
 /** The mannequin already stands in the scene, so there is no picture of the scene besides it. */
-export const roomText = (words: string) =>
-  `the place around the mannequin in image 1 stays exactly as it is${words && ` (${words})`}: same walls, ground, objects, materials, colors and camera, everything in the same position and size. The mannequin already has the right size for this place, so the person is not bigger. The light of the place falls on the person, with a soft shadow on the ground`
+export const roomText = (words: string, light = false) =>
+  `the place around the mannequin in image 1 stays exactly as it is${words && ` (${words})`}: same walls, ground, objects, materials, colors and camera, everything in the same position and size. The mannequin already has the right size for this place, so the person is not bigger. ${light ? 'The person throws a shadow on the ground' : 'The light of the place falls on the person, with a soft shadow on the ground'}`
 
-export function fillShotPrompt(template: string, pose: PoseItem, scene: string, family: PromptFamily): string {
+export function fillShotPrompt(template: string, pose: PoseItem, scene: string, family: PromptFamily, light = ''): string {
   const place = scene.trim() || (family === 'flux' ? 'plain light gray studio background' : '')
-  return fillSlots(template, { [POSE_SLOT]: framedText(poseText(pose, family), pose.framing, family), [SCENE_SLOT]: place })
+  return fillSlots(template, { [POSE_SLOT]: framedText(poseText(pose, family), pose.framing, family), [SCENE_SLOT]: place, [LIGHT_SLOT]: light })
 }
 
 /** The image node of the scene; added only when a group has a scene picture. */

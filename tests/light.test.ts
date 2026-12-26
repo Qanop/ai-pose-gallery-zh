@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { fitLight } from '../src/lib/lightFit'
-import { DEFAULT_LIGHT, faceBox, faceStops, isBounced, lightDifferences, lightGuide, lightPattern, type LightReading, mainSide, readAnswers } from '../src/lib/lightSetup'
+import { DEFAULT_LIGHT, faceBox, faceStops, isBounced, lightDifferences, lightGuide, lightPattern, type LightReading, lightWords, mainSide, readAnswers, SOURCES } from '../src/lib/lightSetup'
 import { applyEdit, type Edit, measureLook, NO_EDIT, scaleEdit, suggestEdit } from '../src/lib/photoLook'
 import type { Pixels } from '../src/lib/roomCamera'
 
@@ -121,4 +121,21 @@ test('an edit keeps the order of brightness, and color does not change it', () =
   }
   const mean = ({ tones }: ReturnType<typeof measureLook>) => tones.reduce((a, b) => a + b) / tones.length
   assert.ok(Math.abs(mean(measureLook(applyEdit(room(), { ...NO_EDIT, temperature: -100, tint: 40 }))) - mean(measureLook(room()))) < 0.02)
+})
+
+const BOUNCED: LightReading = { source: 'sun', hard: true, side: -40, height: -20, even: false, stops: 1, back: 'right', backdrop: 'bright', mixed: false }
+
+test('a light becomes words that name the sides of the picture and no lamp or window', () => {
+  assert.equal(
+    lightWords({ ...DEFAULT_LIGHT, source: 'softbox', side: 60, height: 45, stops: 4, back: 'left', backdrop: 'dark' }, 'en'),
+    'soft studio light from the front right of the picture, high above the head. Shadows are soft and fade slowly. The left side of the face and body falls into deep shadow. Light from behind makes a bright edge on the hair and shoulder on the left. The background is darker than the person',
+  )
+  const bounced = lightWords(BOUNCED, 'en')
+  assert.match(bounced, /^strong hard sunlight from behind the person on the right\. .*hair, shoulder and arm on the right.*reflected from the left.*crisp edges.*brighter/)
+  assert.match(lightWords({ ...DEFAULT_LIGHT, source: 'flash', hard: true, even: true, side: 0 }, 'en'), /from the camera\. The face is lit evenly, almost without shadows$/)
+  assert.match(lightWords({ ...DEFAULT_LIGHT, side: 180 }, 'en'), /from directly behind/)
+  for (const source of SOURCES) {
+    assert.doesNotMatch(lightWords({ ...DEFAULT_LIGHT, source }, 'en'), /window|softbox|\blamp|\bring\b|[\u4e00-\u9fff]/)
+    assert.doesNotMatch(lightWords({ ...DEFAULT_LIGHT, source }, 'zh'), /[a-z]/i)
+  }
 })

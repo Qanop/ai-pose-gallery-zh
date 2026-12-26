@@ -2,11 +2,12 @@
 import type { Joints, Look } from '@/lib/bodyFigure'
 import { closeUpPrompt, type Framing, isCloseUp } from '@/lib/framing'
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
+import { type LightReading, type LightSetup, lightWords } from '@/lib/lightSetup'
 import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
+import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -21,6 +22,9 @@ export interface SceneItem {
   space?: RoomSpace
 }
 
+/** The group keeps its light after the setup was deleted. */
+export interface SetLight { id: string; name: string; reading: LightReading }
+
 export interface PoseSet {
   id: string
   name: string
@@ -32,6 +36,8 @@ export interface PoseSet {
   spot?: Spot
   /** False leaves the size of people in a measured scene to the image model. */
   realSize?: boolean
+  /** A light setup for every shot. Missing leaves the light to the place and the style. */
+  light?: SetLight
   shotsPerPose: number
   /** FLUX.2 only: 2 (default) poses the person first and dresses them after that, 1 does both at once. */
   steps?: 1 | 2
@@ -267,6 +273,9 @@ export function markSeen(state: PhotoshootState, setId: string, ids?: string[]):
   return state.shots.some(applies) ? { ...state, shots: state.shots.map((shot) => (applies(shot) ? { ...shot, isNew: undefined } : shot)) } : state
 }
 
+/** A setup is usable in a group once its light is known. */
+export const groupLight = ({ id, name, reading }: LightSetup): SetLight | undefined => reading && { id, name, reading }
+
 /** The scene picture, when the service can use one. */
 const scenePicture = (config: ApiConfig, set?: PoseSet | null) => (set?.sceneImage && takesScenePicture(config) ? set.sceneImage : undefined)
 
@@ -289,16 +298,24 @@ function withScene(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null)
 
 /** The automatic prompt of a group, before the slots are filled. */
 export function groupTemplate(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null, framing?: Framing): string {
-  return shotPromptTemplate(withScene(recipe, config, set), config, { steps: set?.steps, adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)), age: set?.age, framing })
+  return shotPromptTemplate(withScene(recipe, config, set), config, { steps: set?.steps, adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)), age: set?.age, framing, light: Boolean(set?.light) })
 }
+
+/** The plain studio in the brightness of the light setup. */
+const PLAIN_STUDIO = { bright: 'plain white studio background', middle: 'plain light gray studio background', dark: 'plain dark gray studio background' }
 
 function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
   const family = promptFamily(config)
   const words = [set.sceneImage?.words, set.scene].map((text) => text?.trim()).filter(Boolean).join(family === 'flux' ? ', ' : '，')
   // In two steps the outfit comes later, so the scene is the third image; in one step it follows the outfit.
   const number = canSplitSteps(recipe, config) && !promptSteps(template)[1] ? 4 : 3
-  if (poseRoom(config, set, pose)) return fillShotPrompt(template, pose, roomText(words), family)
-  return fillShotPrompt(template, pose, scenePicture(config, set) ? scenePictureText(family, number, words) : words, family)
+  const light = set.light && lightWords(set.light.reading, family === 'flux' ? 'en' : 'zh')
+  const place = poseRoom(config, set, pose)
+    ? roomText(words, Boolean(light))
+    : scenePicture(config, set)
+      ? scenePictureText(family, number, words, Boolean(light))
+      : words || (light && family === 'flux' ? PLAIN_STUDIO[set.light!.reading.backdrop] : '')
+  return fillShotPrompt(template, pose, place, family, light)
 }
 
 /** `prompt` replaces the group's prompt for this shot only; `fixOf` is the shot it should improve. */
@@ -332,7 +349,9 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
 }
 
 export function groupShotPrompt(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
-  return fillGroupPrompt(set.prompts?.[promptFamily(config)] ?? groupTemplate(recipe, config, set, pose.framing), recipe, config, set, pose)
+  const family = promptFamily(config)
+  const template = set.prompts?.[family] ?? groupTemplate(recipe, config, set, pose.framing)
+  return fillGroupPrompt(set.light ? withLightLine(template, family) : template, recipe, config, set, pose)
 }
 
 /** A prompt fits another shot only with the same image order and the same scene picture. */

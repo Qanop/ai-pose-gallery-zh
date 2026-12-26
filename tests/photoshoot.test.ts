@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupShotPrompt,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -20,6 +20,7 @@ import { fillGaps, knownPixels, redrawRoom, steepCamera } from '../src/lib/roomC
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
 import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
+import { DEFAULT_LIGHT } from '../src/lib/lightSetup'
 import { zipFiles } from '../src/lib/zip'
 import { poseText, promptSteps, shotPromptTemplate } from '../src/lib/shotPrompt'
 import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
@@ -801,4 +802,32 @@ test('cleaning a room names no furniture that the model could add', () => {
   const prompt = sceneJobs(scene, 1, comfyConfig('flux2klein_3img'))[0].prompt!
   assert.match(prompt, /Add no new objects/)
   assert.doesNotMatch(prompt, /\b(chairs?|sofas?|beds?|desks?|shelves)\b/i)
+})
+
+test('a light setup goes into every prompt of the group and leaves with it', () => {
+  const flux = comfyConfig('flux2klein_3img')
+  const light = groupLight({ id: 'l', name: 'Window', url: '', reading: { ...DEFAULT_LIGHT, backdrop: 'dark' } })!
+  assert.equal(groupLight({ id: 'l', name: 'Window', url: '' }), undefined, 'a photo that was not read has no light yet')
+  const plain = group().sets[0], set = { ...plain, light }
+  const prompt = groupShotPrompt(recipe, flux, set, pose('a'))
+  assert.match(prompt, /\nLight: soft daylight from the front left of the picture/)
+  assert.match(prompt, /Scene: plain dark gray studio background\./)
+  assert.match(prompt, /Style: commercial portrait photography, 85 mm lens, real skin texture and fabric detail\./, 'the style brings no second light')
+  assert.match(groupShotPrompt(recipe, { ...flux, stylePreset: 'film' }, set, pose('a')), /Style: 35 mm film photo, light grain, soft warm vintage tones\./)
+  const without = groupShotPrompt(recipe, flux, plain, pose('a'))
+  assert.doesNotMatch(without, /Light:|\{light\}/)
+  assert.match(without, /soft natural light/)
+
+  // An edited prompt from before gets the line in its first step, and one that names the slot loses it without a light.
+  const edited = (text: string) => ({ ...set, prompts: { flux: text } })
+  assert.match(groupShotPrompt(recipe, flux, edited('A {pose}\nB {scene}\nC\n---\nD'), pose('a')), /^A .*\nB plain dark gray studio background\nLight: soft daylight.*\nC\n---\nD$/)
+  assert.match(groupShotPrompt(recipe, flux, edited('A\n---\nD'), pose('a')), /^A\nLight: soft daylight.*\n---\nD$/)
+  assert.equal(groupShotPrompt(recipe, flux, { ...edited('A\nLight: {light}.'), light: undefined }, pose('a')), 'A')
+  // The prompt of one shot already has its light.
+  assert.equal(shotJob(recipe, flux, set, pose('a'), prompt).prompt.match(/Light:/g)?.length, 1)
+
+  const place = { id: 'r', name: 'Room', url: 'data:image/png;base64,AA==' }
+  assert.match(groupShotPrompt(recipe, flux, { ...plain, sceneImage: place }, pose('a')), /The light of that place falls on the person/)
+  assert.doesNotMatch(groupShotPrompt(recipe, flux, { ...set, sceneImage: place }, pose('a')), /The light of that place/)
+  assert.match(groupShotPrompt(recipe, withKey('gemini'), set, pose('a')), /布光：柔和的自然窗光从画面左侧前方照来.*。人物与场景都以此布光为准。/)
 })

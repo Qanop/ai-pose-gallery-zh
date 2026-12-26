@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react'
 import { idbDelete, idbRead, idbWrite } from '@/lib/idbStorage'
 import { toast } from '@/lib/notifications'
 import {
-  activeSet, addPoses, createSet, EMPTY_PHOTOSHOOT, type JobTarget, patchPose, type PhotoshootState, type PosePhoto,
-  removePose, removeSet, type SceneItem, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
+  activeSet, addPoses, createSet, EMPTY_PHOTOSHOOT, type JobTarget, patchPose, patchSet, type PhotoshootState, type PosePhoto,
+  removePose, removeSet, type SceneItem, type SetLight, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
 } from '@/lib/photoshoot'
 import type { ScenePhoto } from '@/lib/sceneExtract'
 import { addAngleOption, type Angle, anglePoseId, type MyPose, replacePoseImage } from '@/lib/poseAngles'
@@ -71,6 +71,21 @@ export const setExtractPrompt = (key: string, text: string | null) => extractPro
 
 export function newSet(name?: string) {
   return updatePhotoshoot((state) => createSet(state, crypto.randomUUID(), name || t('选组 {n}', { n: state.sets.length + 1 })))
+}
+
+/** Every shot of the active group gets this light; without a group, one is created. Undefined takes the light away. */
+export function setGroupLight(light?: SetLight) {
+  return updatePhotoshoot((state) => {
+    if (!light && !activeSet(state)) return state
+    const base = activeSet(state) ? state : createSet(state, crypto.randomUUID(), t('选组 {n}', { n: 1 }))
+    return patchSet(base, activeSet(base)!.id, { light })
+  })
+}
+
+/** Groups keep a copy of their light, so a corrected or renamed setup goes there too. */
+export async function editGroupLight(light: SetLight) {
+  if (!photoshoot.get().sets.some((set) => set.light?.id === light.id)) return
+  await updatePhotoshoot((state) => ({ ...state, sets: state.sets.map((set) => (set.light?.id === light.id ? { ...set, light } : set)) }))
 }
 
 /** Add to, or remove from, the active group; the first pose creates one. */
