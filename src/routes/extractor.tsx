@@ -6,6 +6,7 @@ import { PageHeader } from '@/components/common/PageHeader'
 import { PromptEditor } from '@/components/common/PromptEditor'
 import { useFold } from '@/components/common/useFold'
 import { useImageZoom } from '@/components/common/useImageZoom'
+import { BackgroundLibrary } from '@/components/backgrounds/BackgroundLibrary'
 import { OutfitPanel } from '@/components/extractor/OutfitPanel'
 import { PosePanel } from '@/components/extractor/PosePanel'
 import { ScenePhotoPanel } from '@/components/extractor/ScenePhotoPanel'
@@ -94,6 +95,7 @@ function ExtractorPage() {
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-12 lg:gap-6">
         <div className="flex min-w-0 flex-col gap-4 lg:col-span-8">
           <Panel {...panel} />
+          {tab === 'scenes' && <BackgroundLibrary onZoom={zoom.open} />}
           <Section
             title={t('提取提示词')}
             desc={promptHelp(kind)}

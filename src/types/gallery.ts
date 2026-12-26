@@ -1,3 +1,5 @@
+import type { RoomSpace, Spot } from '@/lib/room'
+
 export interface PoseItem {
   /** custom：由照片重建的白模姿势（图片为 data URL，深度图单独保存） */
   source?: 'upload' | 'custom'
@@ -11,6 +13,8 @@ export interface PoseItem {
   adultBody?: boolean
   /** Drawn from a 3D body, so the proportions are right already. */
   fromBody?: boolean
+  /** Shots only: the measured scene in which the pose is placed at its real size, see roomPoseImage(). */
+  room?: { id: string; url: string; space: RoomSpace; spot?: Spot }
   id: string
   体系: string
   姿势编号: string

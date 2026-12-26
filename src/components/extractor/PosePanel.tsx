@@ -12,13 +12,14 @@ import { activeSet, addPoses, createSet, customPose, depthJob, FIRST_PROPOSALS, 
 import { type Angle, missingAngles, newMyPose } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { updateMyPoses, updatePhotoshoot, updatePosePhotos, useMyPoses, usePhotoshoot, usePosePhotos } from '@/store/photoshootStore'
+import { useSpaceModel, useSpaceWork } from '@/store/spaceWork'
 import { useStudio } from '@/store/studioStore'
 import type { ApiConfig } from '@/types/gallery'
 import { MyPoses } from './MyPoses'
 import { PhotoDrop } from './PhotoDrop'
 import { PoseDescription } from './PoseDescription'
 import { ProposalCard } from './ProposalCard'
-import { drawAngles, drawPhotoPose, useBodyModel, useBodyWork } from './bodyAngles'
+import { drawAngles, drawPhotoPose } from './bodyAngles'
 import { queueAngles } from './queueAngles'
 
 export interface ExtractPanelProps {
@@ -38,8 +39,8 @@ export function PosePanel({ canGenerate, templateFor, angleTemplateFor, start, s
   const { state: myPoses } = useMyPoses()
   const { statesOf } = useQueue()
   const { apiConfig } = useStudio()
-  const inSpace = useBodyModel(apiConfig)
-  const work = useBodyWork()
+  const inSpace = useSpaceModel(apiConfig, 'body')
+  const work = useSpaceWork()
   const set = activeSet(state)
   const untouched = photos.filter((photo) => !photo.proposals.length)
   const patch = (id: string, change: (photo: PosePhoto) => PosePhoto) => updatePosePhotos((list) => list.map((item) => (item.id === id ? change(item) : item)))

@@ -20,6 +20,13 @@ export function useStartJobs() {
   const [error, setError] = useState('')
   const busy = useRef(false)
 
+  const enqueue = (config: ApiConfig, jobs: GenerationJob[]) => {
+    const placed = jobs.flatMap((job) => (job.recipe.pose?.room ? [job.recipe.pose] : []))
+    // All of them before the first image: ComfyUI then loads the 3D model once instead of once per shot.
+    if (placed.length > 1) void import('@/services/comfyBody').then(({ prepareRoomPoses }) => prepareRoomPoses(config, placed))
+    enqueueJobs(jobs)
+  }
+
   const start: StartJobs = async (kind, build) => {
     if (busy.current) return
     setError('')
@@ -27,7 +34,7 @@ export function useStartJobs() {
     // An imported or adjusted workflow is the user's own choice; the generator checks it before it submits.
     const ownWorkflow = params.workflowPreset === 'custom' || Object.keys(params.parameterOverrides?.values ?? {}).length > 0
     if (apiConfig.activeProvider !== 'comfyui' || (kind === 'shot' && ownWorkflow)) {
-      enqueueJobs(build(apiConfig))
+      enqueue(apiConfig, build(apiConfig))
       return
     }
     busy.current = true
@@ -36,7 +43,7 @@ export function useStartJobs() {
       const { installedComfyPreset } = await import('@/services/aiGenerator')
       const preset = await installedComfyPreset(apiConfig, kind === 'pose' ? posePresets(params.workflowPreset) : undefined)
       if (preset === params.workflowPreset) {
-        enqueueJobs(build(apiConfig))
+        enqueue(apiConfig, build(apiConfig))
         return
       }
       const patch = { ...comfyPresetParams(preset), parameterOverrides: undefined }
@@ -44,7 +51,8 @@ export function useStartJobs() {
         updateComfyUiParams(patch)
         toast.info(t('原工作流的模型未安装，已改用：{label}', { label: t(COMFYUI_WORKFLOW_TEMPLATES[preset].label) }))
       }
-      enqueueJobs(build({ ...apiConfig, comfyuiParams: { ...params, ...patch } }))
+      const changed = { ...apiConfig, comfyuiParams: { ...params, ...patch } }
+      enqueue(changed, build(changed))
     } catch (cause) {
       const reason = (cause as { kind?: string }).kind
       const title = reason === 'offline'

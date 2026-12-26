@@ -1,10 +1,13 @@
 // Runs the 3D body workflow on ComfyUI: a picture goes in, the same body from any camera comes out.
 import {
-  type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, type PixelBox, PROBE, PROBE_CAMERAS, readBody,
+  type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, leanOnFloor, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody,
 } from '@/lib/bodyCamera'
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
 import { loadImage } from '@/services/aiShared'
-import type { ApiConfig } from '@/types/gallery'
+import type { Angle } from '@/lib/poseAngles'
+import { poseImagePath } from '@/lib/recipeImages'
+import { bestSpot, glbPositions, measureRoom, placeBody, ROOM_LOADER, roomWorkflow, type RoomSpace } from '@/lib/room'
+import type { ApiConfig, PoseItem } from '@/types/gallery'
 
 const WAIT_MS = 5 * 60_000
 
@@ -96,14 +99,34 @@ export function bodyBox({ data, width, height }: Pick<ImageData, 'data' | 'width
   return box.right < 0 ? null : box
 }
 
+/** The lowest pixel of every column, and the column of the center of mass. */
+function underside({ data, width, height }: ImageData): { outline: number[]; middle: number } {
+  const outline = Array<number>(width).fill(-1)
+  let sum = 0, count = 0
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (data[(y * width + x) * 4] > 235) continue
+    outline[x] = y; sum += x; count++
+  }
+  return { outline, middle: count ? sum / count : 0 }
+}
+
 /** Uploads a picture of one person and measures the body in it. */
-export async function readBodyFrom(config: ApiConfig, picture: string, tilt: number): Promise<{ image: string; body: BodyReading }> {
+export async function readBodyFrom(config: ApiConfig, picture: string, guess: number): Promise<{ image: string; body: BodyReading }> {
   const image = await uploadToComfy(config, picture, 'studio_body')
   const size = { width: PROBE.width, height: PROBE.height }
-  const views = await renderAll(config, image, tilt, {
+  const probe = (level: number) => renderAll(config, image, level, {
     frontDots: { camera: PROBE_CAMERAS.front, style: 'dots', ...size }, sideDots: { camera: PROBE_CAMERAS.side, style: 'dots', ...size },
     front: { camera: PROBE_CAMERAS.front, ...size }, side: { camera: PROBE_CAMERAS.side, ...size },
   })
+  let tilt = guess
+  let views = await probe(tilt)
+  const { outline, middle } = underside(await pixels(views.side))
+  const lean = leanOnFloor(outline, middle)
+  if (Math.abs(lean) > 2) {
+    tilt += lean
+    // ComfyUI still has the body, so looking at it again takes less than a second.
+    views = await probe(tilt)
+  }
   const [frontDots, sideDots, front, side] = await Promise.all([views.frontDots, views.sideDots, views.front, views.side].map(pixels))
   const [a, b] = [bodyBox(front), bodyBox(side)]
   if (!a || !b) throw new Error('No body found')
@@ -138,7 +161,72 @@ async function toCard(url: string, box: PixelBox, paper: string): Promise<string
 }
 
 /** Pose pictures and depth maps of the body from the given cameras. */
-export async function bodyCards(config: ApiConfig, image: string, tilt: number, cameras: BodyRender['camera'][]): Promise<{ url: string; depth: string }[]> {
+export async function bodyCards(config: ApiConfig, { image, body: { tilt } }: { image: string; body: BodyReading }, cameras: BodyRender['camera'][]): Promise<{ url: string; depth: string }[]> {
   const views = await renderAll(config, image, tilt, Object.fromEntries(cameras.flatMap((camera, i) => [[`view${i}`, { camera, ...VIEW }], [`depth${i}`, { camera, style: 'depth' as const, ...VIEW }]])))
   return Promise.all(cameras.map((_, i) => toCards(views[`view${i}`], views[`depth${i}`])))
+}
+
+// --- Rooms -----------------------------------------------------------------------------------------------------
+
+/** Real sizes need both: the space of the scene and the body of the pose. */
+export const canMeasureRooms = async (config: ApiConfig) => (await canReadBodies(config)) && hasComfyModel(config, ROOM_LOADER)
+
+export async function measureScene(config: ApiConfig, url: string): Promise<RoomSpace> {
+  const [image, { width, height }] = await Promise.all([uploadToComfy(config, url, 'studio_scene'), loadImage(url)])
+  const outputs = await runComfyWorkflow(config, roomWorkflow(image))
+  const file = outputs.room?.['3d']?.[0]
+  if (!file) throw new Error('[ComfyUI] no geometry')
+  const space = measureRoom(glbPositions(await (await comfyFile(config, file)).arrayBuffer()), width, height)
+  if (!space) throw new Error('No floor found')
+  return space
+}
+
+/** Kept until the page is reloaded; every shot of a burst and every retake can use them again. */
+const bodies = new Map<string, Promise<{ image: string; body: BodyReading }>>()
+const placed = new Map<string, Promise<string>>()
+const uploads = new Map<string, Promise<string>>()
+let preparing: Promise<unknown> = Promise.resolve()
+
+function remember<T>(map: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
+  const known = map.get(key)
+  if (known) return known
+  const made = make()
+  map.set(key, made)
+  // A failure is not remembered, so a retry really tries again.
+  made.catch(() => map.delete(key))
+  return made
+}
+
+const CARD_HEIGHT = 1200
+
+async function place(config: ApiConfig, pose: PoseItem): Promise<string> {
+  const { id, url, space, spot } = pose.room!
+  const picture = poseImagePath(pose, false)
+  const server = config.providers.comfyui.baseUrl
+  const { image, body } = await remember(bodies, `${server}|${picture}`, () => readBodyFrom(config, picture, photoTilt(pose.角度 as Angle)))
+  const background = await remember(uploads, `${server}|${id}|${url.length}`, () => uploadToComfy(config, url, 'studio_scene'))
+  const { camera, crop } = placeBody(space, body, spot ?? bestSpot(space, body.max[1] - body.min[1], (body.max[2] - body.min[2]) / 2))
+  // Large enough that the used part has the size of a pose card.
+  const zoom = Math.min(2.5, CARD_HEIGHT / (crop.height * space.height))
+  const width = Math.round((space.width * zoom) / 8) * 8, height = Math.round((space.height * zoom) / 8) * 8
+  const { view } = await renderAll(config, image, body.tilt, { view: { camera, width, height, background } })
+  const canvas = document.createElement('canvas')
+  canvas.width = CARD.width
+  canvas.height = CARD.height
+  canvas.getContext('2d')!.drawImage(await loadImage(view), crop.x * width, crop.y * height, crop.width * width, crop.height * height, 0, 0, CARD.width, CARD.height)
+  return canvas.toDataURL('image/png')
+}
+
+const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([poseImagePath(pose, false), room!.id, room!.url.length, room!.spot])
+const placeOnce = (config: ApiConfig, pose: PoseItem) => remember(placed, `${config.providers.comfyui.baseUrl}|${placedKey(pose)}`, () => place(config, pose))
+
+/** Places all poses of a burst, one after another. A pose that fails reports it when its own shot starts. */
+export function prepareRoomPoses(config: ApiConfig, poses: PoseItem[]) {
+  preparing = preparing.then(async () => { for (const pose of poses) await placeOnce(config, pose).catch(() => {}) })
+}
+
+/** The pose as a gray figure in its scene, at the size it really has there. */
+export async function roomPoseImage(config: ApiConfig, pose: PoseItem): Promise<string> {
+  await preparing
+  return placeOnce(config, pose)
 }

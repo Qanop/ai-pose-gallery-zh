@@ -1,6 +1,6 @@
 import { candidatePresets } from '@/lib/comfyPresets'
 import { generateWithPixAi, type PreparedPixAiGeneration } from './pixai'
-import type { ApiConfig, ImageProviderId, RecipeState } from '@/types/gallery'
+import type { ApiConfig, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 import { resolveGptSize } from '@/lib/gptImageSizes'
 import { getGptInputFidelity } from '@/lib/gptImageCapabilities'
 import { applyWorkflowOverrides, getWorkflowImages, validateReferenceCombinations, workflowIdentity, type ComfyObjectInfo } from '@/lib/comfyWorkflowParameters'
@@ -721,6 +721,11 @@ async function trackComfyTask(params: {
   }
 }
 
+async function placedPose(config: ApiConfig, pose: PoseItem, report: (p: GenerationProgress) => void): Promise<string> {
+  report({ stage: 'upload', message: '正在按真实尺寸把人物放进场景…' })
+  return (await import('@/services/comfyBody')).roomPoseImage(config, pose)
+}
+
 async function generateWithComfyUi(params: {
   recipe: RecipeState
   prompt: string
@@ -781,7 +786,7 @@ async function generateWithComfyUi(params: {
     },
     {
       nodeId: cp.poseNodeId,
-      src: active.pose ? (active.pose.adultBody ? await adultPoseImage(active.pose) : poseImagePath(active.pose)) : null,
+      src: active.pose ? (active.pose.room ? await placedPose(config, active.pose, report) : active.pose.adultBody ? await adultPoseImage(active.pose) : poseImagePath(active.pose)) : null,
       prefix: 'studio_pose',
       label: '姿势',
     },

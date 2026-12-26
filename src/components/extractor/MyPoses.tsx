@@ -10,9 +10,10 @@ import { activeSet, addPoses, createSet } from '@/lib/photoshoot'
 import { type Angle, anglePoseId, anglePoses, chosenImage, missingAngles, MORE_OPTIONS, type MyPose } from '@/lib/poseAngles'
 import { cn } from '@/lib/utils'
 import { chooseAngle, updateMyPoses, updatePhotoshoot, useMyPoses, usePhotoshoot } from '@/store/photoshootStore'
+import { useSpaceModel, useSpaceWork } from '@/store/spaceWork'
 import { useStudio } from '@/store/studioStore'
 import type { ExtractPanelProps } from './PosePanel'
-import { angleKey, drawAngles, useBodyModel, useBodyWork } from './bodyAngles'
+import { angleKey, drawAngles } from './bodyAngles'
 import { queueAngles } from './queueAngles'
 
 type Props = Pick<ExtractPanelProps, 'canGenerate' | 'angleTemplateFor' | 'startAngles' | 'onZoom'>
@@ -22,8 +23,8 @@ export function MyPoses({ canGenerate, angleTemplateFor, startAngles, onZoom }: 
   const { state } = usePhotoshoot()
   const { statesOf } = useQueue()
   const { apiConfig } = useStudio()
-  const inSpace = useBodyModel(apiConfig)
-  const work = useBodyWork()
+  const inSpace = useSpaceModel(apiConfig, 'body')
+  const work = useSpaceWork()
   const make = (pose: MyPose, angles: Angle[], count = 1) => void (inSpace ? drawAngles(apiConfig, [{ pose, angles }], count) : queueAngles([{ pose, angles }], startAngles, angleTemplateFor, count))
   const set = activeSet(state)
   if (!poses.length) return null

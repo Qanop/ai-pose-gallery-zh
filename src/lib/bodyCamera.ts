@@ -55,7 +55,7 @@ export interface BodyReading {
   max: Vec3
 }
 
-/** Photos from above and below: a typical value, because one picture does not tell. */
+/** Photos from above and below: a first guess, which leanOnFloor() corrects. */
 export const photoTilt = (angle?: Angle) => (angle === '俯视' ? 35 : angle === '仰视' ? -15 : 0)
 
 export function orbit(target: Vec3, yaw: number, pitch: number, distance: number, fov: number): BodyCamera {
@@ -101,6 +101,34 @@ export function readBody(tilt: number, dots: { front: Dots; side: Dots }, boxes:
     min: [x(front.left), y(Math.max(front.bottom, side.bottom)), -x(side.right)],
     max: [x(front.right), y(Math.min(front.top, side.top)), -x(side.left)],
   }
+}
+
+/** Shorter supports, like the feet of a standing person, say nothing reliable about the floor. */
+const SHORTEST_SUPPORT = 0.35
+const MOST_LEAN = 35
+
+/**
+ * How much further the picture was tilted, in degrees. A body at rest touches the floor on both sides of its center
+ * of mass, for example with the seat and the heels, so the line between these points is the floor.
+ * `outline` has the lowest pixel of every column in the side view (-1 for none), `middle` the column of the center of mass.
+ */
+export function leanOnFloor(outline: number[], middle: number): number {
+  const hull: [number, number][] = []
+  outline.forEach((y, x) => {
+    if (y < 0) return
+    while (hull.length > 1) {
+      const [[ax, ay], [bx, by]] = hull.slice(-2)
+      if ((bx - ax) * (y - ay) - (by - ay) * (x - ax) < 0) break
+      hull.pop()
+    }
+    hull.push([x, y])
+  })
+  const at = hull.findIndex(([x]) => x > middle)
+  if (at < 1) return 0
+  const [[ax, ay], [bx, by]] = [hull[at - 1], hull[at]]
+  if (Math.hypot(bx - ax, by - ay) * METERS_PER_PIXEL < SHORTEST_SUPPORT) return 0
+  const lean = deg(Math.atan2(ay - by, bx - ax))
+  return Math.abs(lean) > MOST_LEAN ? 0 : lean
 }
 
 // --- the five angles -------------------------------------------------------------------------------------------

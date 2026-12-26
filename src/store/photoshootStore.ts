@@ -58,8 +58,8 @@ export async function chooseAngle(pose: MyPose, angle: Angle, optionId: string) 
   await updatePhotoshoot((state) => replacePoseImage(state, anglePoseId(pose, angle), option.url, option.depth))
 }
 
-/** Groups keep a copy of their scene, so a new name or description goes there too. */
-export async function editScene(id: string, change: Partial<Pick<SceneItem, 'name' | 'words'>>) {
+/** Groups keep a copy of their scene, so a change goes there too. */
+export async function editScene(id: string, change: Partial<Pick<SceneItem, 'name' | 'words' | 'space'>>) {
   await updateMyScenes((list) => list.map((scene) => (scene.id === id ? { ...scene, ...change } : scene)))
   if (photoshoot.get().sets.some((set) => set.sceneImage?.id === id)) {
     await updatePhotoshoot((state) => ({ ...state, sets: state.sets.map((set) => (set.sceneImage?.id === id ? { ...set, sceneImage: { ...set.sceneImage, ...change } } : set)) }))

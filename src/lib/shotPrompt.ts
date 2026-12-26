@@ -194,6 +194,10 @@ export function scenePictureText(family: PromptFamily, number: number, words: st
   return `the place of image ${number} surrounds the person, with the same walls, ground, objects, materials and colors${words && ` (${words})`}. The light of that place falls on the person. The camera is at the same height as in image 1, so only a part of the place is visible, slightly out of focus behind the person`
 }
 
+/** The mannequin already stands in the scene, so there is no picture of the scene besides it. */
+export const roomText = (words: string) =>
+  `the place around the mannequin in image 1 stays exactly as it is${words && ` (${words})`}: same walls, ground, objects, materials, colors and camera, everything in the same position and size. The mannequin already has the right size for this place, so the person is not bigger. The light of the place falls on the person, with a soft shadow on the ground`
+
 export function fillShotPrompt(template: string, pose: PoseItem, scene: string, family: PromptFamily): string {
   const place = scene.trim() || (family === 'flux' ? 'plain light gray studio background' : '')
   return fillSlots(template, { [POSE_SLOT]: poseText(pose, family), [SCENE_SLOT]: place })

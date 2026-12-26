@@ -13,7 +13,8 @@ import { ARM_POSES, BODY_POSES, photoName, poseTitle, setBodyPose, toggleArmPose
 import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExtract'
 import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
 import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAngles, newMyPose, replacePoseImage } from '../src/lib/poseAngles'
-import { angleCamera, bodyWorkflow, facing, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
+import { angleCamera, bodyWorkflow, facing, leanOnFloor, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
+import { bestSpot, floorAt, measureRoom, placeBody, project } from '../src/lib/room'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
 import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
@@ -598,4 +599,87 @@ test('poses from a 3D body bring their depth map and keep their proportions', ()
   assert.equal(shotJob(recipe, comfyConfig('flux2klein_3img'), set, side).recipe.pose?.adultBody, false)
   const state = replacePoseImage(addPoses(group(), 's', [{ ...side, useDepth: true }]), side.id, 'two', 'map2').sets[0].poses.at(-1)!
   assert.deepEqual([state.原图, state.深度图, state.useDepth], ['two', 'map2', true])
+})
+
+test('the floor under a resting body is the line from seat to heel', () => {
+  // Side view: the seat on the right, the heel on the left and lower, the knee in between is higher.
+  const outline = Array<number>(960).fill(-1)
+  for (let x = 300; x <= 600; x++) outline[x] = Math.round(700 - (x - 300) * 0.2) - (x > 320 && x < 560 ? 40 : 0)
+  const lean = leanOnFloor(outline, 520)
+  assert.ok(Math.abs(lean - 11.3) < 0.5, String(lean))
+  // The feet of a standing person are too short to tell, and so is a body that would fall over.
+  assert.equal(leanOnFloor(outline.map((y, x) => (x > 400 && x < 460 ? y : -1)), 430), 0)
+  assert.equal(leanOnFloor(outline, 700), 0)
+})
+
+/** A room of 6 x 5 m with a wall and a box, seen by a camera at 1.4 m that looks down a little. */
+function roomPoints() {
+  const tilt = (8 * Math.PI) / 180
+  const points: number[] = []
+  // Room coordinates to camera coordinates, only for what the picture shows.
+  const add = (x: number, y: number, z: number) => {
+    const h = y - 1.4
+    const seen = [x, h * Math.cos(tilt) - z * Math.sin(tilt), h * Math.sin(tilt) + z * Math.cos(tilt)]
+    if (seen[2] < -0.5 && Math.abs(seen[0] / seen[2]) <= 0.9 && Math.abs(seen[1] / seen[2]) <= 0.6) points.push(...seen)
+  }
+  for (let x = -3; x <= 3; x += 0.05) for (let z = -5; z <= -0.5; z += 0.05) add(x, 0, z)
+  for (let x = -3; x <= 3; x += 0.05) for (let y = 0; y <= 2.6; y += 0.05) add(x, y, -5)
+  for (let x = 0.6; x <= 1.6; x += 0.05) for (let y = 0; y <= 0.8; y += 0.05) add(x, y, -3)
+  return new Float32Array(points)
+}
+
+test('a measured room: floor, camera height, free floor and a person of the right size', () => {
+  const room = measureRoom(roomPoints(), 1200, 800)!
+  assert.ok(Math.abs(room.eye - 1.4) < 0.03, String(room.eye))
+  assert.ok(Math.abs(room.depth - 5) < 0.1)
+  assert.ok(Math.abs(room.focal - 400 / 0.6) < 15, String(room.focal))
+  assert.ok(room.free.length > 20)
+  // Nobody stands in the box or in the wall.
+  assert.ok(room.free.every(([x, z]) => z > -4.7 && !(x > 0.6 && x < 1.6 && Math.abs(z + 3) < 0.3)))
+
+  const [px, py] = project(room, [0.5, 0, -3])
+  const spot = floorAt(room, px, py)!
+  assert.ok(Math.abs(spot.x - 0.5) < 0.001 && Math.abs(spot.z + 3) < 0.001)
+  assert.equal(floorAt(room, 600, 0), null)
+  assert.ok(room.free.some(([x, z]) => { const best = bestSpot(room); return best.x === x && best.z === z }))
+
+  // The feet of the placed body are where the spot is, and its size follows from the distance.
+  const body = { yaw: 0, min: [-0.25, 0, -0.15], max: [0.25, 1.7, 0.15] } as unknown as Parameters<typeof placeBody>[1]
+  const near = placeBody(room, body, { x: 0, z: -2.5 }), far = placeBody(room, body, { x: 0, z: -4 })
+  assert.ok(Math.abs(near.camera.eye[1] - room.eye) < 1e-9 && Math.abs(Math.hypot(near.camera.eye[0], near.camera.eye[2]) - 2.5) < 1e-6)
+  for (const { crop } of [near, far]) {
+    assert.ok(crop.x >= 0 && crop.y >= 0 && crop.x + crop.width <= 1.0001 && crop.y + crop.height <= 1.0001)
+    assert.ok(Math.abs((crop.width * 1200) / (crop.height * 800) - 0.75) < 0.001)
+  }
+  assert.ok(far.crop.height < near.crop.height)
+  // Only noise: no floor.
+  assert.equal(measureRoom(new Float32Array(Array.from({ length: 3000 }, (_, i) => Math.sin(i * 7.3) * 3 - (i % 3 === 2 ? 5 : 0))), 100, 100), null)
+})
+
+test('a measured scene puts the pose into the room instead of adding a picture of it', () => {
+  const space = measureRoom(roomPoints(), 1200, 800)!
+  const config = comfyConfig('flux2klein_3img')
+  const scene = { ...newScene('loft', 'Loft', 'data:,L', 'brick loft'), space }
+  const set = { ...group().sets[0], sceneImage: scene, spot: { x: 0, z: -3 } }
+  const standing = { ...pose('a'), 角度: '正面' }
+  const placed = shotJob(recipe, config, set, standing)
+  assert.deepEqual([placed.recipe.pose?.room?.id, placed.recipe.pose?.room?.spot, placed.recipe.workflowImages], ['loft', { x: 0, z: -3 }, undefined])
+  assert.match(placed.prompt, /stays exactly as it is \(brick loft\)[^]*already has the right size/)
+  // Another camera height, a pair, a switched off size or an unmeasured scene: the picture stays a reference.
+  for (const [other, item] of [
+    [set, { ...standing, 角度: '俯视' }], [set, { ...standing, id: 'pair-1' }], [{ ...set, realSize: false }, standing], [{ ...set, sceneImage: { ...scene, space: undefined } }, standing],
+  ] as const) {
+    const job = shotJob(recipe, config, other, item)
+    assert.equal(job.recipe.pose?.room, undefined)
+    assert.ok(job.recipe.workflowImages)
+  }
+})
+
+test('cleanup of a background removes only what was chosen', () => {
+  const photo: ScenePhoto = { id: 'p', name: 'Room', url: 'data:,R', aspect: 'landscape', proposals: [] }
+  const text = (change: Partial<ScenePhoto>) => sceneJobs({ ...photo, ...change }, 1, comfyConfig('flux2klein_3img'))[0].prompt
+  assert.match(text({ cleanup: [] }), /tripods and backdrops stay/)
+  assert.doesNotMatch(text({ cleanup: [] }), /clutter|stickers/)
+  assert.match(text({ cleanup: ['lights', 'clutter', 'text'] }), /remove all lamps[^]*remove clutter[^]*remove signs/)
+  assert.doesNotMatch(text({ cleanup: ['clutter'] }), /remove all lamps/)
 })

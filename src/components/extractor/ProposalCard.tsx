@@ -68,7 +68,7 @@ export function ProposalCard({ photo, wide, title, pending, canGenerate, childre
             {proposals.map((proposal, i) => {
               const isSelected = proposal.added || selected.includes(proposal.id)
               return (
-                <div key={proposal.id} className={cn('relative overflow-hidden rounded-xl bg-white ring-2 transition', selected.includes(proposal.id) ? 'ring-primary' : proposal.added ? 'ring-emerald-600' : 'ring-border')}>
+                <div key={proposal.id} className={cn('relative overflow-hidden rounded-xl ring-2 transition', wide ? 'bg-muted' : 'bg-white', selected.includes(proposal.id) ? 'ring-primary' : proposal.added ? 'ring-emerald-600' : 'ring-border')}>
                   <button
                     type="button"
                     aria-pressed={isSelected}

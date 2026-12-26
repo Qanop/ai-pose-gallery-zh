@@ -1,9 +1,10 @@
 // Pure photoshoot logic: pose groups, burst jobs and photo-to-mannequin proposals. No network, no storage.
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
+import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
+import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -14,6 +15,8 @@ export interface SceneItem {
   url: string
   /** What the prompt says about it. */
   words?: string
+  /** Measured space. With it, people get the size they would have in this place. */
+  space?: RoomSpace
 }
 
 export interface PoseSet {
@@ -23,6 +26,10 @@ export interface PoseSet {
   scene: string
   /** Every shot of the group is taken here. Missing means a plain studio background, or what `scene` says. */
   sceneImage?: SceneItem
+  /** Where people stand in the measured scene. Missing means the best free spot for each pose. */
+  spot?: Spot
+  /** False leaves the size of people in a measured scene to the image model. */
+  realSize?: boolean
   shotsPerPose: number
   /** FLUX.2 only: 2 (default) poses the person first and dresses them after that, 1 does both at once. */
   steps?: 1 | 2
@@ -241,6 +248,17 @@ export function markSeen(state: PhotoshootState, setId: string, ids?: string[]):
 /** The scene picture, when the service can use one. */
 const scenePicture = (config: ApiConfig, set?: PoseSet | null) => (set?.sceneImage && takesScenePicture(config) ? set.sceneImage : undefined)
 
+/**
+ * The measured scene a pose is placed in before the image model sees it. Views from above and below need another
+ * camera than the one of the scene picture, and only one person can be read from a pose picture.
+ */
+export function poseRoom(config: ApiConfig, set: PoseSet | null | undefined, pose: PoseItem): PoseItem['room'] {
+  const scene = scenePicture(config, set)
+  if (!scene?.space || set?.realSize === false || promptFamily(config) !== 'flux') return undefined
+  if (pose.角度 === '俯视' || pose.角度 === '仰视' || pose.id.startsWith('pair')) return undefined
+  return { id: scene.id, url: scene.url, space: scene.space, ...(set?.spot && { spot: set.spot }) }
+}
+
 /** Other services than FLUX.2 take the scene as one more reference. */
 function withScene(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null): RecipeState {
   const scene = scenePicture(config, set)
@@ -258,6 +276,7 @@ function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfi
   const words = [set.sceneImage?.words, set.scene].map((text) => text?.trim()).filter(Boolean).join(family === 'flux' ? ', ' : '，')
   // In two steps the outfit comes later, so the scene is the third image; in one step it follows the outfit.
   const number = canSplitSteps(recipe, config) && !promptSteps(template)[1] ? 4 : 3
+  if (poseRoom(config, set, pose)) return fillShotPrompt(template, pose, roomText(words), family)
   return fillShotPrompt(template, pose, scenePicture(config, set) ? scenePictureText(family, number, words) : words, family)
 }
 
@@ -268,14 +287,15 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
   const full = prompt === undefined ? groupShotPrompt(recipe, config, set, pose) : fillGroupPrompt(prompt, recipe, config, set, pose)
   const look = shotLook(recipe)
   const scene = scenePicture(config, set)
+  const room = poseRoom(config, set, pose)
   const [first, dressing] = family === 'flux' && canSplitSteps(recipe, config) ? promptSteps(full) : [full, undefined]
-  const ordered = poseFirstConfig(config, dressing, { characterSheet: Boolean(effectiveRecipe(recipe).character), scene: scene !== undefined })
+  const ordered = poseFirstConfig(config, dressing, { characterSheet: Boolean(effectiveRecipe(recipe).character), scene: scene !== undefined && !room })
   return {
     label: pose.姿势名称,
     recipe: {
       ...withScene(recipe, config, set),
-      pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' && !pose.fromBody },
-      ...(scene && family === 'flux' && {
+      pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' && !pose.fromBody && !room, ...(room && { room }) },
+      ...(scene && !room && family === 'flux' && {
         workflowImages: { [SCENE_NODE]: { id: scene.id, name: scene.name, url: scene.url } },
         workflowImagesIdentity: workflowIdentity(ordered.comfyuiParams.workflowJson),
       }),

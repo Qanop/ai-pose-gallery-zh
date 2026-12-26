@@ -10,6 +10,7 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as BackgroundsRouteImport } from './routes/backgrounds'
 import { Route as CharacterStudioRouteImport } from './routes/character-studio'
 import { Route as CharactersRouteImport } from './routes/characters'
 import { Route as CostumesRouteImport } from './routes/costumes'
@@ -25,6 +26,11 @@ import { Route as StudioRouteImport } from './routes/studio'
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const BackgroundsRoute = BackgroundsRouteImport.update({
+  id: '/backgrounds',
+  path: '/backgrounds',
   getParentRoute: () => rootRouteImport,
 } as any)
 const CharacterStudioRoute = CharacterStudioRouteImport.update({
@@ -85,6 +91,7 @@ const StudioRoute = StudioRouteImport.update({
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/backgrounds': typeof BackgroundsRoute
   '/character-studio': typeof CharacterStudioRoute
   '/characters': typeof CharactersRoute
   '/costumes': typeof CostumesRoute
@@ -99,6 +106,7 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/backgrounds': typeof BackgroundsRoute
   '/character-studio': typeof CharacterStudioRoute
   '/characters': typeof CharactersRoute
   '/costumes': typeof CostumesRoute
@@ -114,6 +122,7 @@ export interface FileRoutesByTo {
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
+  '/backgrounds': typeof BackgroundsRoute
   '/character-studio': typeof CharacterStudioRoute
   '/characters': typeof CharactersRoute
   '/costumes': typeof CostumesRoute
@@ -130,6 +139,7 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/backgrounds'
     | '/character-studio'
     | '/characters'
     | '/costumes'
@@ -144,6 +154,7 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/backgrounds'
     | '/character-studio'
     | '/characters'
     | '/costumes'
@@ -158,6 +169,7 @@ export interface FileRouteTypes {
   id:
     | '__root__'
     | '/'
+    | '/backgrounds'
     | '/character-studio'
     | '/characters'
     | '/costumes'
@@ -173,6 +185,7 @@ export interface FileRouteTypes {
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
+  BackgroundsRoute: typeof BackgroundsRoute
   CharacterStudioRoute: typeof CharacterStudioRoute
   CharactersRoute: typeof CharactersRoute
   CostumesRoute: typeof CostumesRoute
@@ -193,6 +206,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/backgrounds': {
+      id: '/backgrounds'
+      path: '/backgrounds'
+      fullPath: '/backgrounds'
+      preLoaderRoute: typeof BackgroundsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/character-studio': {
@@ -277,6 +297,7 @@ declare module '@tanstack/react-router' {
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
+  BackgroundsRoute: BackgroundsRoute,
   CharacterStudioRoute: CharacterStudioRoute,
   CharactersRoute: CharactersRoute,
   CostumesRoute: CostumesRoute,

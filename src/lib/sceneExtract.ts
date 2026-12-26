@@ -3,8 +3,11 @@ import { type GenerationJob, proposalConfig, type SceneItem, type SourcePhoto, s
 import { fillSlots, type PromptFamily, promptFamily } from '@/lib/shotPrompt'
 import type { ApiConfig } from '@/types/gallery'
 
+export type Cleanup = 'lights' | 'clutter' | 'text'
+
 export interface ScenePhoto extends SourcePhoto {
-  /** Softboxes, tripods and the like stay in the picture. */
+  /** What goes away together with the people. Missing in older photos, which only had keepLights. */
+  cleanup?: Cleanup[]
   keepLights?: boolean
 }
 
@@ -42,11 +45,38 @@ const TEMPLATES: Record<PromptFamily, string> = {
   ].join('\n'),
 }
 
+const CLEANUP_TEXT: Record<Exclude<Cleanup, 'lights'>, Record<PromptFamily, string>> = {
+  clutter: {
+    flux: 'Also remove clutter: bags, boxes, bottles, cups, papers, clothes, trash and other small loose things.',
+    default: '同时移除杂物：包、箱子、瓶子、杯子、纸张、衣物、垃圾等零散小件',
+  },
+  text: {
+    flux: 'Also remove signs, stickers, posters with writing, logos and watermarks, and continue the surface behind them.',
+    default: '同时移除招牌、贴纸、带文字的海报、标志与水印，并补全其后的表面',
+  },
+}
+
+const KEEP_TEXT: Record<PromptFamily, string> = {
+  flux: 'All furniture stays in its place, also every chair, desk, bed, table, shelf and plant.',
+  default: '所有家具与植物留在原位，包括每把椅子、桌子、床与架子',
+}
+
+export const cleanupOf = (photo: ScenePhoto): Cleanup[] => photo.cleanup ?? (photo.keepLights ? [] : ['lights'])
+
+function cleanupText(photo: ScenePhoto, family: PromptFamily): string {
+  const wanted = cleanupOf(photo)
+  return [
+    LIGHTS_TEXT[wanted.includes('lights') ? 'remove' : 'keep'][family],
+    ...(['clutter', 'text'] as const).filter((kind) => wanted.includes(kind)).map((kind) => CLEANUP_TEXT[kind][family]),
+    ...(wanted.length ? [KEEP_TEXT[family]] : []),
+  ].join(family === 'flux' ? '\n' : '；')
+}
+
 export const sceneTemplate = (family: PromptFamily) => TEMPLATES[family]
 
 export function sceneJobs(photo: ScenePhoto, count: number, config: ApiConfig, template?: string): GenerationJob[] {
   const family = promptFamily(config)
-  const prompt = fillSlots(template ?? sceneTemplate(family), { [SCENE_NOTE_SLOT]: photo.hint ?? '', [LIGHTS_SLOT]: LIGHTS_TEXT[photo.keepLights ? 'keep' : 'remove'][family] })
+  const prompt = fillSlots(template ?? sceneTemplate(family), { [SCENE_NOTE_SLOT]: photo.hint ?? '', [LIGHTS_SLOT]: cleanupText(photo, family) })
   return Array.from({ length: count }, () => ({
     label: photo.name,
     // The other services need two images; a second place next to it would mix both.
