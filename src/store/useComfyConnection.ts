@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { toast } from 'sonner'
 import { normalizeComfyBase } from '@/services/aiShared'
+import { ComfyAsleepError, onComfyAwake, wakeComfy } from '@/services/comfyWake'
 import { t } from '@/i18n'
 
 export type ComfyConnectionState = {
@@ -48,7 +49,7 @@ export function useComfyConnection(baseUrl: string, apiKey: string, enabled: boo
     request.current = { controller, epoch: startedEpoch, manual }
     setSaved((previous) => ({ scope, value: { ...(previous?.scope === scope ? previous.value : {}), status: 'checking', error: undefined } }))
     if (manual) toast.loading(t('正在检测 ComfyUI HTTP 连接…'), { id: TOAST_ID })
-    const timeout = setTimeout(() => controller.abort('timeout'), 8000)
+    let timeout: ReturnType<typeof setTimeout> | undefined
     const publish = (value: ComfyConnectionState) => {
       if (epoch.current !== startedEpoch) return
       setSaved({ scope, value })
@@ -60,6 +61,9 @@ export function useComfyConnection(baseUrl: string, apiKey: string, enabled: boo
     try {
       // comfyFetch 属于网络实现，按需加载，避免把生图栈打进入口 chunk
       const { comfyFetch } = await import('@/services/aiGenerator')
+      // Only when asked for: the repeated checks must not keep the other computer awake.
+      if (manual) await wakeComfy(baseUrl)
+      timeout = setTimeout(() => controller.abort('timeout'), 8000)
       const response = await comfyFetch(normalizeComfyBase(baseUrl), '/system_stats', { signal: controller.signal }, apiKey, 8000)
       if (!response.ok) {
         publish({ status: 'error', checkedAt: Date.now(), error: response.status === 401 || response.status === 403 ? t('鉴权失败（HTTP {status}），请检查 API Key / 鉴权设置', { status: response.status }) : t('HTTP {status}，请检查 ComfyUI 服务与代理', { status: response.status }) })
@@ -74,8 +78,8 @@ export function useComfyConnection(baseUrl: string, apiKey: string, enabled: boo
       // 只展示允许的版本字符，避免后端响应或错误文本带出凭据。
       const version = typeof data.system.comfyui_version === 'string' && /^[\d.a-zA-Z_-]{1,40}$/.test(data.system.comfyui_version) && (!apiKey.trim() || !data.system.comfyui_version.includes(apiKey.trim())) ? data.system.comfyui_version : t('未知版本')
       publish({ status: 'connected', checkedAt: Date.now(), info: `ComfyUI ${version}` })
-    } catch {
-      publish({ status: isOffline() ? 'offline' : 'error', checkedAt: Date.now(), error: controller.signal.reason === 'timeout' ? t('连接检测超时（8 秒），请检查 ComfyUI 是否忙碌或无响应') : t('无法读取 ComfyUI 状态，请检查服务、地址、跨域和本地网络访问权限') })
+    } catch (cause) {
+      publish({ status: isOffline() ? 'offline' : 'error', checkedAt: Date.now(), error: cause instanceof ComfyAsleepError ? cause.message : controller.signal.reason === 'timeout' ? t('连接检测超时（8 秒），请检查 ComfyUI 是否忙碌或无响应') : t('无法读取 ComfyUI 状态，请检查服务、地址、跨域和本地网络访问权限') })
     } finally {
       clearTimeout(timeout)
       if (request.current?.epoch === startedEpoch) request.current = null
@@ -94,8 +98,10 @@ export function useComfyConnection(baseUrl: string, apiKey: string, enabled: boo
     window.addEventListener('online', activate)
     window.addEventListener('offline', offline)
     document.addEventListener('visibilitychange', activate)
+    const stopListening = onComfyAwake(activate)
     return () => {
       abort()
+      stopListening()
       clearInterval(interval)
       window.removeEventListener('online', activate)
       window.removeEventListener('offline', offline)

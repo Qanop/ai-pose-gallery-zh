@@ -2,6 +2,7 @@ import fs from 'node:fs'
 import { GalleryRepository } from './functions/mcp/galleryStore.ts'
 import { handleMcpRequest } from './functions/mcp/server.ts'
 import { handleProxy as forwardProxy } from './functions/api/proxy.ts'
+import { createWaker, isListening, isOwnPage, magicPacket, sendWake, type WakeSettings } from './scripts/wakeComfy.ts'
 import path from 'node:path'
 import { Readable } from 'node:stream'
 import tailwindcss from '@tailwindcss/vite'
@@ -104,6 +105,18 @@ function localAssetsAndProxyPlugin(): Plugin {
     }
   }
 
+  const handleWake = async (req: any, res: any) => {
+    const answer = (status: number, body: object) => {
+      res.statusCode = status
+      res.setHeader('Content-Type', 'application/json; charset=utf-8')
+      res.end(JSON.stringify(body))
+    }
+    if (req.method === 'GET') answer(200, { configured: Boolean(wakeSettings) })
+    else if (req.method !== 'POST') answer(405, {})
+    else if (!isOwnPage(req.headers)) answer(403, {})
+    else answer(200, { state: await wakeComfy() })
+  }
+
   const serve = (req: any, res: any, next: any) => {
     const rawUrl = (req.url || '').split('?')[0]
     if (rawUrl === '/mcp' || rawUrl === '/api/mcp') {
@@ -112,6 +125,10 @@ function localAssetsAndProxyPlugin(): Plugin {
     }
     if (rawUrl === '/api/proxy') {
       void handleProxy(req, res)
+      return
+    }
+    if (rawUrl === '/api/comfy-wake') {
+      void handleWake(req, res)
       return
     }
     const decoded = decodeURIComponent(rawUrl)
@@ -144,7 +161,7 @@ function localAssetsAndProxyPlugin(): Plugin {
 
 // 本地 ComfyUI 同源代理：浏览器请求 /comfy/* → ComfyUI（默认 Desktop 端口 8000）
 // 这样无需修改 ComfyUI 的 --enable-cors-header 白名单。其他地址写在 dev.local.json（不进入 Git）或环境变量 COMFYUI_URL 中，后者优先。
-function localSettings(): { comfyuiUrl?: string; port?: number } {
+function localSettings(): { comfyuiUrl?: string; port?: number; wake?: WakeSettings } {
   const file = path.resolve(import.meta.dirname, 'dev.local.json')
   if (!fs.existsSync(file)) return {}
   try {
@@ -155,6 +172,10 @@ function localSettings(): { comfyuiUrl?: string; port?: number } {
 }
 const local = localSettings()
 const COMFYUI_URL = process.env.COMFYUI_URL || local.comfyuiUrl || 'http://127.0.0.1:8000'
+// An address typed for this run may belong to another computer than the one in dev.local.json.
+const wakeSettings = process.env.COMFYUI_URL ? undefined : local.wake
+if (wakeSettings) magicPacket(wakeSettings.mac) // A typing mistake shows at the start, not at the first wake.
+const wakeComfy = createWaker({ isUp: () => isListening(COMFYUI_URL), send: wakeSettings && (() => sendWake(wakeSettings)) })
 const comfyProxy = {
   '/comfy': {
     target: COMFYUI_URL,

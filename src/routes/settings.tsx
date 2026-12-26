@@ -51,6 +51,8 @@ function SettingsPage() {
       }
       updateProviderConfig('comfyui', { baseUrl: found.baseUrl })
       toast.success(t('已识别：{info}（{url}）', { info: found.info, url: found.baseUrl }))
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : t('检测失败'), { duration: 10000 })
     } finally {
       setTestingComfy(false)
     }

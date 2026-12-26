@@ -5,6 +5,7 @@ import { type DescribeKind, describeLanguage } from '@/lib/describe'
 import { toast } from '@/lib/notifications'
 import type { SceneItem } from '@/lib/photoshoot'
 import { poseTitle } from '@/lib/poseDescription'
+import { onComfyAwake } from '@/services/comfyWake'
 import { editScene, updateMyScenes } from '@/store/photoshootStore'
 import type { ApiConfig } from '@/types/gallery'
 
@@ -18,8 +19,10 @@ export function useSpaceModel(config: ApiConfig, need: Need): boolean {
   const { baseUrl, apiKey } = config.providers.comfyui
   useEffect(() => {
     let current = true
-    void spaceService().then((service) => service[CHECK[need]](config)).then((yes) => { if (current) setReady(yes) })
-    return () => { current = false }
+    const check = () => void spaceService().then((service) => service[CHECK[need]](config)).then((yes) => { if (current) setReady(yes) })
+    check()
+    const stop = onComfyAwake(check)
+    return () => { current = false; stop() }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- only the service matters, not every other setting
   }, [config.activeProvider, baseUrl, apiKey, need])
   return ready

@@ -58,8 +58,9 @@ export function useStartJobs() {
       const title = reason === 'offline'
         ? t('连不上 ComfyUI。它在另一台电脑时，请用 COMFYUI_URL=http://<电脑地址>:8188 npm run dev 启动本站，并把地址设为 /comfy。')
         : reason === 'models' ? t('这台 ComfyUI 缺少内置工作流所需的模型。请安装其中一套，或在合成台导入自己的工作流。') : ''
-      setError([title, cause instanceof Error ? cause.message : t('检测失败')].filter(Boolean).join('\n\n'))
-      toast.error(title || t('检测失败'))
+      const detail = cause instanceof Error ? cause.message : t('检测失败')
+      setError([title, detail].filter(Boolean).join('\n\n'))
+      toast.error(title || (reason === 'asleep' ? detail : t('检测失败')))
     } finally {
       busy.current = false
       setChecking(false)

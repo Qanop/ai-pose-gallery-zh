@@ -4,6 +4,7 @@ import {
 } from '@/lib/bodyCamera'
 import { cleanDescription, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow, lookWorkflow, posePhotoWorkflow } from '@/lib/describe'
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
+import { canWakeComfy, wakeComfy } from '@/services/comfyWake'
 import { FLUX2_KLEIN_SINGLE_IMAGE, loadImage } from '@/services/aiShared'
 import type { HeadSpot } from '@/lib/framing'
 import { framePicture, type PosePicture } from '@/lib/poseImage'
@@ -22,6 +23,9 @@ const WAIT_MS = 5 * 60_000
 
 /** Whether this ComfyUI has a node, together with its model file when one is given. Asked once per page visit when the answer is yes. */
 const found = new Set<string>()
+/** What was found on earlier visits. A sleeping ComfyUI that can be woken still has it. */
+const SEEN_KEY = 'comfy-models-seen'
+const seenBefore = (): string[] => { try { return JSON.parse(localStorage.getItem(SEEN_KEY) ?? '[]') } catch { return [] } }
 export async function hasComfyModel(config: ApiConfig, { node, input, file }: { node: string; input?: string; file?: string }): Promise<boolean> {
   if (config.activeProvider !== 'comfyui') return false
   const { baseUrl, apiKey } = config.providers.comfyui
@@ -32,8 +36,14 @@ export async function hasComfyModel(config: ApiConfig, { node, input, file }: { 
     const inputs = res.ok ? (await res.json())?.[node]?.input : undefined
     const spec = input ? inputs?.required?.[input] : undefined
     const files: string[] = Array.isArray(spec?.[0]) ? spec[0] : spec?.[1]?.options ?? []
-    if (file ? files.some((name) => name.split(/[\\/]/).pop() === file) : inputs) found.add(key)
-  } catch { /* An offline ComfyUI is reported by the next request that needs it. */ }
+    if (file ? files.some((name) => name.split(/[\\/]/).pop() === file) : inputs) {
+      found.add(key)
+      try { localStorage.setItem(SEEN_KEY, JSON.stringify([...new Set([...seenBefore(), key])])) } catch { /* Only a shortcut. */ }
+    }
+  } catch {
+    // An offline ComfyUI is reported by the next request that needs it.
+    if (seenBefore().includes(key)) return canWakeComfy(baseUrl)
+  }
   return found.has(key)
 }
 export const canReadBodies = (config: ApiConfig) => hasComfyModel(config, BODY_LOADER)
@@ -41,13 +51,18 @@ export const canReadBodies = (config: ApiConfig) => hasComfyModel(config, BODY_L
 /** Runs a workflow outside the image queue and returns what each named node saved. */
 export async function runComfyWorkflow(config: ApiConfig, workflow: Record<string, unknown>): Promise<Record<string, any>> {
   const { baseUrl, apiKey } = config.providers.comfyui
+  await wakeComfy(baseUrl)
   const res = await comfyFetch(baseUrl, '/prompt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt: workflow }) }, apiKey, 60_000)
   const answer = await res.json().catch(() => null)
   if (!res.ok || !answer?.prompt_id) throw new Error(`[ComfyUI] ${answer?.error?.message ?? `HTTP ${res.status}`}`)
   const until = Date.now() + WAIT_MS
   while (Date.now() < until) {
     await new Promise((resolve) => setTimeout(resolve, 1000))
-    const history = await comfyFetch(baseUrl, `/history/${answer.prompt_id}`, {}, apiKey, 15_000).then((item) => item.json()).catch(() => null)
+    const history = await comfyFetch(baseUrl, `/history/${answer.prompt_id}`, {}, apiKey, 15_000).then((item) => item.json()).catch(() => {
+      // The computer may have fallen asleep in the middle of the work.
+      void wakeComfy(baseUrl).catch(() => {})
+      return null
+    })
     const item = history?.[answer.prompt_id]
     if (!item) continue
     if (item.status?.status_str === 'error') throw new Error(`[ComfyUI] ${item.status.messages?.find(([kind]: [string]) => kind === 'execution_error')?.[1]?.exception_message ?? 'error'}`)
@@ -64,8 +79,11 @@ export async function comfyFile(config: ApiConfig, file: { filename: string; sub
   return res.blob()
 }
 
-export const uploadToComfy = (config: ApiConfig, src: string, prefix: string) =>
-  uploadImageToComfy(config.providers.comfyui.baseUrl, src, prefix, config.providers.comfyui.apiKey)
+export async function uploadToComfy(config: ApiConfig, src: string, prefix: string) {
+  const { baseUrl, apiKey } = config.providers.comfyui
+  await wakeComfy(baseUrl)
+  return uploadImageToComfy(baseUrl, src, prefix, apiKey)
+}
 
 // --- Descriptions ----------------------------------------------------------------------------------------------
 

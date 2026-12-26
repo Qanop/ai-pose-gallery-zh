@@ -7,6 +7,7 @@ import { applyWorkflowOverrides, getWorkflowImages, validateReferenceCombination
 import { adultPoseImage, drawnHead, framePicture, outfitPicture, type PosePicture } from '@/lib/poseImage'
 import { CLOSE_UP, promptFamily } from '@/lib/shotPrompt'
 import { poseImagePath } from '@/lib/recipeImages'
+import { ComfyAsleepError, wakeComfy } from './comfyWake'
 import {
   ComfySubmissionRejectedError,
   ComfySubmissionUnknownError,
@@ -202,14 +203,18 @@ export async function detectComfyUi(
   current = '',
   apiKey = ''
 ): Promise<{ baseUrl: string; info: string } | null> {
+  let asleep: ComfyAsleepError | undefined
   for (const url of comfyCandidateUrls(current)) {
     try {
+      await wakeComfy(url)
       const info = await testComfyConnection(url, apiKey)
       return { baseUrl: url, info }
-    } catch {
+    } catch (error) {
+      if (error instanceof ComfyAsleepError) asleep = error
       /* try next */
     }
   }
+  if (asleep) throw asleep
   return null
 }
 
@@ -350,6 +355,7 @@ export class ComfySetupError extends Error {
 export async function installedComfyPreset(config: ApiConfig, candidates: ComfyPresetId[] = candidatePresets(config.comfyuiParams.workflowPreset)): Promise<ComfyPresetId> {
   const { baseUrl: url, apiKey } = config.providers.comfyui
   const baseUrl = normalizeComfyBase(url)
+  await wakeComfy(baseUrl)
   try { await testComfyConnection(baseUrl, apiKey) } catch (error) {
     throw new ComfySetupError('offline', error instanceof Error ? error.message : String(error))
   }
@@ -649,6 +655,8 @@ async function trackComfyTask(params: {
           if (error instanceof ComfyTaskError) throw error
           checkTrackingSignal(ctrl.signal)
           report({ message: '任务状态查询暂时失败，正在重试…' })
+          // The computer may have fallen asleep in the middle of this image.
+          void wakeComfy(task.baseUrl).catch(() => {})
           nextHistoryAt = Math.min(nextHistoryAt, Date.now() + 3000)
         }
         if (item?.status?.status_str === 'error') throw new ComfyTaskError(formatExecutionError(item.status.messages, workflow).text, task, 'failed')
@@ -760,6 +768,7 @@ async function generateWithComfyUi(params: {
 
   // 0. 预检：服务在线 + 节点/模型与本机匹配
   report({ stage: 'check', message: '正在检查 ComfyUI 服务与模型…' })
+  await wakeComfy(baseUrl)
   await testComfyConnection(baseUrl, apiKey)
   const schemas = await fetchComfyObjectInfo(baseUrl, apiKey, cp.workflowJson)
   const extraImageNodes = getWorkflowImages(cp.workflowJson, [cp.portraitNodeId, cp.costumeNodeId, cp.poseNodeId, cp.stitchedNodeId], schemas)
