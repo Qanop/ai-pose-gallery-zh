@@ -1,6 +1,6 @@
 // The prompt of a photoshoot: one editable template per group, filled in for every pose.
 import { englishPoseName, englishTerm } from '@/i18n'
-import { framedText, type Framing, shotAs, withoutShoes } from '@/lib/framing'
+import { cutAs, framedText, type Framing, withoutShoes } from '@/lib/framing'
 import { workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import { outfitWords } from '@/lib/outfitWords'
 import { bodyWords, headSide, seenFromSide } from '@/lib/poseWords'
@@ -79,7 +79,7 @@ const AGE_WORDS: Record<ModelAge, { flux: string; default: string }> = {
 interface ShotOptions {
   /** FLUX.2 only: adult proportions instead of those of the mannequin. */
   adult?: boolean
-  /** A scene picture comes with the other references. */
+  /** A scene picture comes with the other references. In a measured scene the person is shot on white first. */
   place?: boolean
   /** Used only where canSetAge allows it. */
   age?: ModelAge
@@ -109,7 +109,8 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { adult = true, pl
   const hair = active.portrait && active.portrait.source !== 'upload' && active.portrait.发型名称 !== '标准基础款' ? ` (${englishTerm(active.portrait.标题)})` : ''
   const outfit = active.costume && config.comfyuiParams.costumeNodeId !== 'none' ? active.costume : null
   const allWords = outfit ? outfitWords(outfit) : ''
-  const words = framing ? withoutShoes(allWords) : allWords
+  const size = cutAs(framing)
+  const words = size ? withoutShoes(allWords) : allWords
   const outfitName = words ? ` (${words})` : ''
   const picture = pictureOf(config)
   const look = FLUX_STYLES[config.stylePreset]
@@ -118,9 +119,9 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { adult = true, pl
     ? 'Image 2 is a character sheet that shows the same person several times. Keep the face, hairstyle, hair color and body proportions. Do not copy its layout, labels or panels.'
     : `The person has the face, hairstyle${hair} and hair color of image 2.`
   const aged = canSetAge(recipe) ? AGE_WORDS[age] : undefined
-  const upper = Boolean(framing) && shotAs(framing!) === 'waist'
+  const upper = size === 'waist'
   const pose = [
-    `Pose: ${POSE_SLOT}. Same pose, camera angle and framing as image 1.${framing ? ' Everything that image 1 cuts off stays outside the picture.' : ''}`,
+    `Pose: ${POSE_SLOT}. Same pose, camera angle and framing as image 1.${size ? ' Everything that image 1 cuts off stays outside the picture.' : ''}`,
     upper ? '' : place ? PLACE_RULE : SUPPORT_RULE,
   ]
   const model = [
@@ -135,7 +136,7 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { adult = true, pl
     ...model,
     skinRule(Boolean(outfit)),
     outfit
-      ? `The complete outfit of image 3${outfitName}: every garment${framing ? '' : ' and the shoes'}, same colors, cut and fabrics. Image 3 shows only the clothes, not the pose.`
+      ? `The complete outfit of image 3${outfitName}: every garment${size ? '' : ' and the shoes'}, same colors, cut and fabrics. Image 3 shows only the clothes, not the pose.`
       : 'The person wears the same clothes, shoes and accessories as in image 2.',
     style,
     scene,
@@ -196,10 +197,6 @@ export const withoutLightWords = (words: string) =>
     .map((part) => part.replace(/\b(?:bright|sunny|sunlit|airy|dark|dim)\s+|明亮的?|昏暗的?/gi, '').trim())
     .filter(Boolean).join(/[\u4e00-\u9fff]/.test(words) ? '，' : ', ')
 
-/** A closer shot shows little of the room. Furniture and windows that are only named there appear next to the person. */
-const OBJECTS = /window|chair|sofa|couch|table|stool|bench|\bbed\b|窗|椅|沙发|桌|凳|床/i
-export const withoutObjects = (words: string) => words.split(/\s*[,，、]\s*/).filter((part) => part && !OBJECTS.test(part)).join(/[\u4e00-\u9fff]/.test(words) ? '，' : ', ')
-
 /** Services that take a scene picture next to the person, outfit and pose. The others get only its description. */
 export const takesScenePicture = (config: ApiConfig) => promptFamily(config) === 'flux' || ['gemini', 'gpt', 'qwen', 'doubao'].includes(config.activeProvider)
 
@@ -209,13 +206,9 @@ export function scenePictureText(family: PromptFamily, number: number, words: st
   return `the place of image ${number} surrounds the person, with the same walls, ground, objects${light ? ' and materials' : ', materials and colors'}${words && ` (${words})`}. ${light ? 'Only the light of that place is new.' : 'The light of that place falls on the person.'} The camera is at the same height as in image 1, so only a part of the place is visible, slightly out of focus behind the person`
 }
 
-/** The mannequin already stands in the scene, so there is no picture of the scene besides it. */
-export const roomText = (words: string, light = false) =>
-  `the place around the mannequin in image 1${light ? '' : ' stays exactly as it is'}${words && ` (${words})`}: same walls, ground, objects, materials${light ? '' : ', colors'} and camera, everything in the same position and size. The mannequin already has the right size for this place, so the person is not bigger. ${light ? 'Only the light of the place is new' : 'The light of the place falls on the person, with a soft shadow on the ground'}`
-
 export function fillShotPrompt(template: string, pose: PoseItem, scene: string, family: PromptFamily, light = ''): string {
   const place = scene.trim() || (family === 'flux' ? 'plain light gray studio background' : '')
-  const side = family === 'flux' && !pose.framing ? headSide(pose.id) : ''
+  const side = family === 'flux' && !cutAs(pose.framing) ? headSide(pose.id) : ''
   return fillSlots(template, { [POSE_SLOT]: [framedText(poseText(pose, family), pose.framing, family), side].filter(Boolean).join('. '), [SCENE_SLOT]: place, [LIGHT_SLOT]: light })
 }
 

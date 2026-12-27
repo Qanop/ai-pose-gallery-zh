@@ -189,8 +189,6 @@ export interface BodyRender {
   width: number
   height: number
   style?: keyof typeof STYLES
-  /** An uploaded picture behind the body; white without one. */
-  background?: string
 }
 
 /** One workflow for any number of pictures of one body. The result of each comes from the node with its name. */
@@ -201,7 +199,7 @@ export function bodyWorkflow(image: string, tilt: number, renders: Record<string
     model: { class_type: BODY_LOADER.node, inputs: { [BODY_LOADER.input]: BODY_LOADER.file } },
     body: { class_type: 'SAM3DBody_Predict', inputs: { sam3d_body_model: ['model', 0], image: ['image', 0], run_hand_refinement: true, fov: 0, batch_size: 1 } },
   }
-  for (const [name, { camera, width, height, style = 'mesh', background }] of Object.entries(renders)) {
+  for (const [name, { camera, width, height, style = 'mesh' }] of Object.entries(renders)) {
     const [px, py, pz] = level(camera.eye)
     const [x, y, z, w] = quaternion(camera.axes.map(level) as Mat3)
     workflow[`${name}-camera`] = {
@@ -212,11 +210,7 @@ export function bodyWorkflow(image: string, tilt: number, renders: Record<string
         'target_x': 0, 'target_y': 0, 'target_z': 0, 'roll': 0, 'fov': camera.fov, 'zoom': 1, 'camera_type': 'perspective',
       },
     }
-    if (style === 'mesh') {
-      workflow[`${name}-back`] = background
-        ? { class_type: 'LoadImage', inputs: { image: background } }
-        : { class_type: 'EmptyImage', inputs: { width, height, batch_size: 1, color: 0xffffff } }
-    }
+    if (style === 'mesh') workflow[`${name}-back`] = { class_type: 'EmptyImage', inputs: { width, height, batch_size: 1, color: 0xffffff } }
     workflow[`${name}-render`] = {
       class_type: 'SAM3DBody_Render',
       inputs: { pose_data: ['body', 0], width, height, camera_info: [`${name}-camera`, 0], ...STYLES[style], ...(style === 'mesh' && { background: [`${name}-back`, 0] }) },

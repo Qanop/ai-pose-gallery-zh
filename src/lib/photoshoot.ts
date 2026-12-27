@@ -3,11 +3,12 @@ import type { Joints, Look } from '@/lib/bodyFigure'
 import { closeUpPrompt, type Framing, isCloseUp } from '@/lib/framing'
 import { validateReferenceCombinations, workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import { type LightReading, type LightSetup, lightWords } from '@/lib/lightSetup'
+import { blendPrompt, WHITE_ROOM } from '@/lib/roomShot'
 import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canBeAdult, hasOutfitImage, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, isOldTwoStep, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine, withoutObjects, withoutLightWords } from '@/lib/shotPrompt'
+import { canBeAdult, hasOutfitImage, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, isOldTwoStep, SCENE_NODE, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine, withoutLightWords } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -284,8 +285,12 @@ export function poseRoom(config: ApiConfig, set: PoseSet | null | undefined, pos
   const scene = scenePicture(config, set)
   if (!scene?.space || set?.realSize === false || promptFamily(config) !== 'flux') return undefined
   if (pose.id.startsWith('pair')) return undefined
-  return { id: scene.id, url: scene.url, space: scene.space, ...(set?.spot && { spot: set.spot }), ...(set?.light && { light: set.light.reading }) }
+  return {
+    id: scene.id, url: scene.url, space: scene.space, ...(set?.spot && { spot: set.spot }), ...(set?.light && { light: set.light.reading }),
+    blend: blendPrompt(pictureOf(config), { words: set?.scene?.trim(), light: set?.light && lightWords(set.light.reading, 'en', true), dark: set?.light?.reading.backdrop === 'dark', framing: pose.framing }) }
 }
+/** Pairs aside, all poses of a group are in the measured scene or none. */
+const inRoom = (config: ApiConfig, set?: PoseSet | null) => Boolean(poseRoom(config, set, { id: '' } as PoseItem))
 
 /** Other services than FLUX.2 take the scene as one more reference. */
 function withScene(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null): RecipeState {
@@ -296,7 +301,7 @@ function withScene(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null)
 
 /** The automatic prompt of a group, before the slots are filled. */
 export function groupTemplate(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null, framing?: Framing): string {
-  return shotPromptTemplate(withScene(recipe, config, set), config, { adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)), age: set?.age, framing, light: Boolean(set?.light) })
+  return shotPromptTemplate(withScene(recipe, config, set), config, { adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)) && !inRoom(config, set), age: set?.age, framing, light: Boolean(set?.light) })
 }
 
 /** The plain studio in the brightness of the light setup. */
@@ -307,15 +312,16 @@ function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfi
   const light = set.light?.reading
   const room = Boolean(poseRoom(config, set, pose)), picture = scenePicture(config, set)
   const about = light ? withoutLightWords(set.sceneImage?.words ?? '') : set.sceneImage?.words ?? ''
-  const words = [room && pose.framing ? withoutObjects(about) : about, set.scene].map((text) => text?.trim()).filter(Boolean).join(family === 'flux' ? ', ' : '，')
+  const words = [about, set.scene].map((text) => text?.trim()).filter(Boolean).join(family === 'flux' ? ', ' : '，')
   // The scene follows the outfit.
   const number = hasOutfitImage(recipe, config) ? 4 : 3
   const place = room
-    ? roomText(words, Boolean(light))
+    ? WHITE_ROOM
     : picture
       ? scenePictureText(family, number, words, Boolean(light))
       : words || (light && family === 'flux' ? PLAIN_STUDIO[light.backdrop] : '')
-  return fillShotPrompt(template, pose, place, family, light && lightWords(light, family === 'flux' ? 'en' : 'zh', Boolean(picture)))
+  // The light belongs to the place, so it comes with the place.
+  return fillShotPrompt(template, pose, place, family, light && !room ? lightWords(light, family === 'flux' ? 'en' : 'zh', Boolean(picture)) : undefined)
 }
 
 /** `prompt` replaces the group's prompt for this shot only; `fixOf` is the shot it should improve. */
@@ -326,7 +332,7 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
   const look = shotLook(recipe)
   const scene = scenePicture(config, set)
   const room = poseRoom(config, set, pose)
-  const ordered = poseFirstConfig(config, { characterSheet: Boolean(effectiveRecipe(recipe).character), outfit: hasOutfitImage(recipe, config), scene: scene !== undefined && !room, closeUp: isCloseUp(pose.framing) ? closeUpPrompt(pose.framing!, pictureOf(config)) : undefined })
+  const ordered = poseFirstConfig(config, { characterSheet: Boolean(effectiveRecipe(recipe).character), outfit: hasOutfitImage(recipe, config), scene: scene !== undefined && !room, closeUp: isCloseUp(pose.framing) && !room ? closeUpPrompt(pose.framing!, pictureOf(config)) : undefined })
   return {
     label: pose.姿势名称,
     recipe: {

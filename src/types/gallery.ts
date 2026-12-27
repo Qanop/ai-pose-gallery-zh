@@ -20,8 +20,8 @@ export interface PoseItem {
   figure?: Joints
   /** Poses of a group: how much of the person the shot shows. Missing means all of it. */
   framing?: Framing
-  /** Shots only: the measured scene in which the pose is placed at its real size, see roomPoseImage(). */
-  room?: { id: string; url: string; space: RoomSpace; spot?: Spot; /** The body is lit like this. */ light?: LightReading }
+  /** Shots only: the measured scene in which the pose is placed at its real size, see roomPoseImage(). `blend` is the prompt that puts the person into it. */
+  room?: { id: string; url: string; space: RoomSpace; spot?: Spot; light?: LightReading; blend: string }
   id: string
   体系: string
   姿势编号: string

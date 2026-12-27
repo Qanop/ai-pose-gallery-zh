@@ -4,15 +4,16 @@ import { frameCut, type Framing, FRAMINGS } from '@/lib/framing'
 import { cn } from '@/lib/utils'
 
 const framingText = (framing: Framing) => ({
-  knees: t('七分身（膝盖以上）'), waist: t('半身（腰部以上）'), close: t('特写（头与肩）'), face: t('脸部特写'), top: t('细节：上衣（胸前）'), belt: t('细节：腰部'), skirt: t('细节：裙子与短裤（胯部）'),
+  knees: t('七分身（膝盖以上）'), waist: t('半身（腰部以上）'), close: t('特写（头与肩）'), face: t('脸部特写'), top: t('细节：上衣（胸前）'), belt: t('细节：腰部'), skirt: t('细节：裙子与短裤（胯部）'), legs: t('细节：腿部（丝袜与长裤）'), shoes: t('细节：鞋子'),
 })[framing]
 
 const BODY = 'M-13 26 Q-23 27 -24 38 L-27 84 L-20 85 L-16 48 L-15 88 L-14 168 L-3 168 L0 98 L3 168 L14 168 L15 88 L16 48 L20 85 L27 84 L24 38 Q23 27 13 26 Z'
+const FIGURE = { x: 67.5, y: 17, size: 23, hips: { x: 67.5, y: 98 }, feet: [{ x: 59, y: 166 }, { x: 76, y: 166 }] }
 const PAGE = { width: 135, height: 180 }
 
 /** What part of a standing person is in the picture, cut in the same way as the real shot. */
 export function FramingFigure({ framing, className }: { framing?: Framing; className?: string }) {
-  const cut = framing ? frameCut(framing, { x: 67.5, y: 17, size: 23, hips: { x: 67.5, y: 98 } }, PAGE.width, PAGE.height, PAGE.width / PAGE.height) : { x: 3, y: 3, width: 129, height: 174 }
+  const cut = framing ? frameCut(framing, FIGURE, PAGE.width, PAGE.height, PAGE.width / PAGE.height) : { x: 3, y: 3, width: 129, height: 174 }
   return (
     <svg viewBox={`0 0 ${PAGE.width} ${PAGE.height}`} aria-hidden className={className}>
       <g transform="translate(67.5 5)" className="fill-current opacity-60"><path d={BODY} /><ellipse cx={0} cy={11.5} rx={8.5} ry={11.5} /></g>

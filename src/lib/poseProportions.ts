@@ -273,3 +273,51 @@ export function figureBox({ data, width, height }: Pixels): { x: number; y: numb
   }
   return right < 0 ? null : { x: left, y: top, width: right - left + 1, height: bottom - top + 1 }
 }
+
+/**
+ * The ends of the body that are farthest from the head in a drawing, for a standing, sitting or lying person the feet.
+ * The second one is left out when it is close to the first or much nearer to the head.
+ */
+export function farthest({ data, width, height }: Pixels, head: { x: number; y: number }, size: number): { x: number; y: number }[] {
+  const ink: { x: number; y: number; far: number }[] = []
+  for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
+    if (data[(y * width + x) * 4 + 1] < 120) ink.push({ x, y, far: Math.hypot(x - head.x, y - head.y) })
+  }
+  const last = (spots: typeof ink) => spots.reduce<(typeof ink)[number] | null>((best, spot) => (best && best.far >= spot.far ? best : spot), null)
+  const first = last(ink)
+  if (!first) return []
+  const second = last(ink.filter((spot) => spot.far > first.far * 0.75 && Math.hypot(spot.x - first.x, spot.y - first.y) > size))
+  return [first, ...(second ? [second] : [])].map(({ x, y }) => ({ x, y }))
+}
+
+/** Outlines and joints have a dark core, helper lines on the body do not. */
+const DARK = 90
+/** In pixels of a drawing that is 1024 high: the soft edge of an outline stays. */
+const EDGE = 4
+
+/**
+ * Removes the thin gray lines that show the volume of the limbs. The model took those around a thigh for straps and
+ * strips of fabric. On the head they tell where the face points, so they stay there.
+ */
+export function withoutHelperLines({ data, width, height }: Pixels, head: HeadOval | null): Pixels {
+  const reach = Math.max(1, Math.round((EDGE * height) / 1024))
+  const keep = new Uint8Array(width * height)
+  for (let y = 0; y < height; y++) {
+    for (let x = 0; x < width; x++) {
+      if (data[(y * width + x) * 4 + 1] >= DARK) continue
+      for (let ny = Math.max(0, y - reach); ny <= Math.min(height - 1, y + reach); ny++) {
+        keep.fill(1, ny * width + Math.max(0, x - reach), ny * width + Math.min(width - 1, x + reach) + 1)
+      }
+    }
+  }
+  const result = new Uint8ClampedArray(data)
+  for (let i = 0; i < keep.length; i++) {
+    if (keep[i]) continue
+    if (head) {
+      const x = (i % width) - head.x, y = Math.floor(i / width) - head.y
+      if (Math.hypot((x * head.dx + y * head.dy) / head.long, (y * head.dx - x * head.dy) / head.short) < 1.1) continue
+    }
+    result.fill(255, i * 4, i * 4 + 4)
+  }
+  return { data: result, width, height }
+}

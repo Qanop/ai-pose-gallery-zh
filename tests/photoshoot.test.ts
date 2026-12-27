@@ -17,6 +17,7 @@ import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
 import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAngles, newMyPose, replacePoseImage } from '../src/lib/poseAngles'
 import { angleCamera, bodyWorkflow, facing, leanOnFloor, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
 import { bestSpot, floorAt, measureRoom, placeBody, project, roomAxes, seenFrom } from '../src/lib/room'
+import { blendPrompt, pastePlace, personCut, withRoomShot } from '../src/lib/roomShot'
 import { fillGaps, knownPixels, redrawRoom, steepCamera } from '../src/lib/roomCamera'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
@@ -715,7 +716,10 @@ test('a measured scene puts the pose into the room instead of adding a picture o
   const standing = { ...pose('a'), 角度: '正面' }
   const placed = shotJob(recipe, config, set, standing)
   assert.deepEqual([placed.recipe.pose?.room?.id, placed.recipe.pose?.room?.spot, placed.recipe.workflowImages], ['loft', { x: 0, z: -3 }, undefined])
-  assert.match(placed.prompt, /stays exactly as it is \(brick loft\)[^]*already has the right size/)
+  // The person is shot on white first; the place has a prompt of its own.
+  assert.match(placed.prompt, /The floor is flat and empty\.[^]*Scene: a plain pure white background/)
+  assert.doesNotMatch(placed.prompt, /brick loft/)
+  assert.match(shotJob(recipe, config, { ...set, scene: 'wet floor' }, standing).recipe.pose!.room!.blend, /The place stays exactly as it is[^]*wet floor\./)
   // High and low angles get their own view of the room.
   assert.ok(shotJob(recipe, config, set, { ...standing, 角度: '俯视' }).recipe.pose?.room)
   // A pair, a switched off size or an unmeasured scene: the picture stays a reference.
@@ -726,6 +730,44 @@ test('a measured scene puts the pose into the room instead of adding a picture o
     assert.equal(job.recipe.pose?.room, undefined)
     assert.ok(job.recipe.workflowImages)
   }
+})
+
+test('the person is shot on white, then put into the measured place and drawn again', () => {
+  const config = comfyConfig('flux2klein_3img')
+  const scene = { ...newScene('loft', 'Loft', 'data:,L', 'brick loft'), space: measureRoom(roomPoints(), 1200, 800)! }
+  const costume = { id: 'c', 服装名称: '酒红色女衫', 预览图: 'img/c.webp', 缩略图: '', 标签: [] } as unknown as RecipeState['costume']
+  const set = { ...group().sets[0], sceneImage: scene }
+  const paste = pastePlace({ x: 300, y: 500, width: 600, height: 800 }, { x: 0, y: 0, width: 1200, height: 1600 })!
+  for (const framing of [undefined, 'shoes'] as const) {
+    const { comfyuiParams } = shotJob({ ...recipe, costume }, config, set, { ...pose('a'), 角度: '正面', framing }).config
+    const workflow = withRoomShot(JSON.parse(comfyuiParams.workflowJson), paste, comfyuiParams.portraitNodeId, 'blend', { face: !framing })!
+    for (const node of Object.values(workflow)) {
+      for (const value of Object.values(node.inputs)) if (Array.isArray(value)) assert.ok(workflow[value[0] as string], `${node.class_type} points at a missing node`)
+    }
+    assert.deepEqual(referenceOrder(workflow, '118'), framing ? ['114'] : ['114', '12'], 'the montage, then the face when it is in the picture')
+    assert.deepEqual(workflow['102'].inputs.image, ['48', 0])
+    const save = Object.values(workflow).find((node) => node.class_type === 'SaveImage')!
+    assert.deepEqual(save.inputs.images, ['119', 0], 'the person in the place is saved; a close-up needs no further step')
+    assert.deepEqual([workflow['111'].inputs.x, workflow['103'].inputs.width, workflow['126'].inputs.width], [300, 600, 1200])
+  }
+  const { comfyuiParams } = shotJob({ ...recipe, costume }, config, set, pose('a')).config
+  const lit = withRoomShot(JSON.parse(comfyuiParams.workflowJson), paste, comfyuiParams.portraitNodeId, 'blend', { lit: true })!
+  assert.deepEqual([lit['111'].inputs.source, lit['127'].inputs.image, lit['1051'].inputs.image, lit['126'].inputs.image], [['1271', 0], ['125', 0], ['1261', 0], ['102', 0]], 'the light changes the person, not the outline')
+  assert.equal(withRoomShot({}, paste, '1', 'blend'), null)
+  // A close-up shows a part of the person, larger than in the whole shot.
+  const near = pastePlace({ x: 300, y: 400, width: 600, height: 800 }, { x: 450, y: 1000, width: 300, height: 400 })!
+  assert.deepEqual(near, { to: { x: 0, y: 0, width: 1200, height: 800 }, from: { x: 300, y: 1200, width: 600, height: 400 }, size: 3200 })
+  assert.equal(pastePlace({ x: 0, y: 0, width: 30, height: 40 }, { x: 300, y: 0, width: 30, height: 40 }), null)
+  assert.match(blendPrompt('photo', { framing: 'shoes' }), /It shows only the feet with the shoes/)
+  assert.doesNotMatch(blendPrompt('photo', { framing: 'shoes' }), /face/)
+  assert.match(blendPrompt('photo'), /Every arm, hand, leg and foot stays/)
+  assert.doesNotMatch(blendPrompt('photo', { framing: 'shoes' }), /Every arm/, 'a detail does not show them all')
+  assert.doesNotMatch(blendPrompt('photo', { light: 'low-key picture', dark: true }), /low-key/, 'the pictures are dark already')
+  assert.match(blendPrompt('photo', { framing: 'legs' }), /rests on the ground/)
+  assert.doesNotMatch(blendPrompt('photo', { framing: 'face' }), /ground, which/)
+  assert.match(blendPrompt('photo', { framing: 'close' }), /head and shoulders[^]*face is that of image 2/)
+  assert.deepEqual(personCut({ left: 500, right: 700, top: 700, bottom: 1520 }, 1200, 1600), { x: 225, y: 600, width: 750, height: 1000 })
+  assert.deepEqual(personCut({ left: 0, right: 1199, top: 0, bottom: 1599 }, 1200, 1600), { x: 0, y: 0, width: 1200, height: 1600 })
 })
 
 test('cleanup of a background removes only what was chosen', () => {
@@ -866,11 +908,11 @@ test('a light setup goes into every prompt of the group and leaves with it', () 
   // The place stays, but not its light: otherwise a dark setup leaves the room as bright as it was.
   const measured = { ...place, words: 'Bright room, white walls, wooden floor, hanging lamps, soft natural light', space: { width: 90, height: 160 } as never }
   const dark = groupLight({ id: 'd', name: 'Dark', url: '', reading: { ...DEFAULT_LIGHT, source: 'lamp', backdrop: 'dark' } })!
-  const relit = groupShotPrompt(recipe, flux, { ...plain, sceneImage: measured, light: dark }, pose('a'))
-  assert.match(relit, /Scene: the place around the mannequin in image 1 \(room, white walls, wooden floor, hanging lamps\): same walls, ground, objects, materials and camera/)
-  assert.match(relit, /Only the light of the place is new/)
-  assert.match(relit, /Light: low-key picture\. The daylight of the place is switched off and the place is dim/)
+  assert.doesNotMatch(groupShotPrompt(recipe, flux, { ...plain, sceneImage: measured, light: dark }, pose('a')), /Light:/)
+  const relit = shotJob(recipe, flux, { ...plain, sceneImage: measured, light: dark }, pose('a')).recipe.pose!.room!.blend
+  assert.match(relit, /stays exactly as it is, dim and dark[^]*face is clearly visible/)
+  const window = shotJob(recipe, flux, { ...plain, sceneImage: measured, light: { ...dark, reading: DEFAULT_LIGHT } }, pose('a')).recipe.pose!.room!.blend
+  assert.match(window, /keeps its walls, ground, objects and camera, but has a new light, the same as on the person\. Light: /)
   assert.doesNotMatch(relit, /studio background/)
-  assert.match(groupShotPrompt(recipe, flux, { ...plain, sceneImage: measured }, pose('a')), /stays exactly as it is \(Bright room, white walls, wooden floor, hanging lamps, soft natural light\)/)
   assert.match(groupShotPrompt(recipe, withKey('gemini'), set, pose('a')), /布光：柔和的自然窗光从画面左侧前方照来.*。人物与场景都以此布光为准。/)
 })

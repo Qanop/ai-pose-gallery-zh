@@ -5,6 +5,8 @@ import { resolveGptSize } from '@/lib/gptImageSizes'
 import { getGptInputFidelity } from '@/lib/gptImageCapabilities'
 import { applyWorkflowOverrides, getWorkflowImages, validateReferenceCombinations, workflowIdentity, type ComfyObjectInfo } from '@/lib/comfyWorkflowParameters'
 import { adultPoseImage, drawnHead, framePicture, outfitPicture, type PosePicture } from '@/lib/poseImage'
+import { cutAs, showsFace } from '@/lib/framing'
+import { ROOM_SHOT, withRoomShot } from '@/lib/roomShot'
 import { CLOSE_UP, promptFamily } from '@/lib/shotPrompt'
 import { poseImagePath } from '@/lib/recipeImages'
 import { t } from '@/i18n'
@@ -738,8 +740,10 @@ async function framedPose(config: ApiConfig, pose: PoseItem): Promise<PosePictur
   // Two people in one picture do not share a head to frame.
   if (!pose.framing || pose.id.startsWith('pair')) return { url }
   const { width, height } = await loadImage(url)
-  const head = (pose.fromBody ? null : await drawnHead(pose, width, height))
-    ?? (await import('@/services/comfyBody').then(({ headOfPose }) => headOfPose(config, pose, width, height)).catch(() => null))
+  const drawn = () => (pose.fromBody ? null : drawnHead(pose, width, height))
+  const body = () => import('@/services/comfyBody').then(({ headOfPose }) => headOfPose(config, pose, width, height)).catch(() => null)
+  // Only the 3D body knows where the feet are, a drawing gives a good guess.
+  const head = cutAs(pose.framing) ? (await drawn()) ?? (await body()) : (await body()) ?? (await drawn())
   return head ? framePicture(url, pose.framing, head, width, height) : { url }
 }
 
@@ -792,7 +796,7 @@ async function generateWithComfyUi(params: {
   if (!check.ok) {
     throw new Error(`[ComfyUI] 工作流与本机不匹配：\n${check.errors.join('\n')}`)
   }
-  const workflow: ComfyWorkflow = JSON.parse(check.fixedJson ?? selectedJson)
+  let workflow: ComfyWorkflow = JSON.parse(check.fixedJson ?? selectedJson)
 
   // 1. 按映射槽位上传参考图并注入节点
   const active = effectiveRecipe(recipe)
@@ -882,6 +886,16 @@ async function generateWithComfyUi(params: {
         break
       }
     }
+  }
+  if (posePicture?.room && active.pose?.room) {
+    report({ stage: 'upload', message: '正在上传场景…' })
+    const { plate, mask, shading } = posePicture.room
+    const inPlace = withRoomShot(workflow, posePicture.room, cp.portraitNodeId, withLoraWords(active.pose.room.blend, loras), { lit: Boolean(shading), dark: active.pose.room.light?.backdrop === 'dark', face: showsFace(active.pose.framing) })
+    if (!inPlace) throw new Error('[ComfyUI] 工作流缺少把人物放进场景所需的节点，请重新选择 FLUX.2 预设')
+    workflow = inPlace
+    workflow[ROOM_SHOT.plate].inputs.image = await uploadImageToComfy(baseUrl, plate, 'studio_plate', apiKey)
+    workflow[ROOM_SHOT.mask].inputs.image = await uploadImageToComfy(baseUrl, mask, 'studio_mask', apiKey)
+    if (shading) workflow[ROOM_SHOT.shading].inputs.image = await uploadImageToComfy(baseUrl, shading, 'studio_shading', apiKey)
   }
   const enlarged = workflow[CLOSE_UP.prompt]
   if (crop?.class_type === 'ImageCrop' && typeof enlarged?.inputs.text === 'string') enlarged.inputs.text = withLoraWords(enlarged.inputs.text, loras)

@@ -25,17 +25,19 @@ export function readJoints(front: Spots, side: Spots): Joints | null {
   return joints as Joints
 }
 
-export interface BodyEnds { head: Vec3; hips: Vec3 }
+/** `knees` and `feet` leave out joints that are hidden. */
+export interface BodyEnds { head: Vec3; hips: Vec3; knees: Vec3[]; feet: Vec3[] }
 
 /** The middle of the head and of the hips, also when some joints are hidden in the drawing. */
 export function bodyEnds(front: Spots, side: Spots, { min, max }: Pick<BodyReading, 'min' | 'max'>): BodyEnds {
+  const seenOf = (...names: Joint[]) => names.flatMap((name) => { const [a, b] = [front[name], side[name]]; return a && b ? [probePoint(a, b)] : [] })
   const middle = (...names: Joint[]) => {
-    const seen = names.flatMap((name) => { const [a, b] = [front[name], side[name]]; return a && b ? [probePoint(a, b)] : [] })
+    const seen = seenOf(...names)
     return seen.length ? times(seen.reduce(add), 1 / seen.length) : null
   }
   const hips = middle('hipR', 'hipL') ?? mix(min, max, 0.5)
   const neck = middle('neck') ?? middle('shoulderR', 'shoulderL')
-  return { hips, head: middle('earR', 'earL') ?? middle('nose', 'eyeR', 'eyeL') ?? (neck ? add(neck, times(unit(minus(neck, hips)), 0.2)) : [hips[0], max[1] - 0.12, hips[2]]) }
+  return { hips, knees: seenOf('kneeR', 'kneeL'), feet: seenOf('ankleR', 'ankleL'), head: middle('earR', 'earL') ?? middle('nose', 'eyeR', 'eyeL') ?? (neck ? add(neck, times(unit(minus(neck, hips)), 0.2)) : [hips[0], max[1] - 0.12, hips[2]]) }
 }
 
 const minus = (a: Vec3, b: Vec3) => add(a, times(b, -1))

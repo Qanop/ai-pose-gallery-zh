@@ -1,0 +1,144 @@
+// A shot in a measured place, in two steps. With the figure standing in a busy place the image model followed it only
+// roughly: people got crossed or extra legs, another size or a second head. In front of plain white it follows the pose.
+// So the person is shot on white first, through the camera of the place, then put into it and drawn again in its light.
+import { type Cut, type Framing, isCloseUp, partShown, showsFace } from '@/lib/framing'
+import type { ComfyWorkflow } from '@/services/aiShared'
+
+export const WHITE_ROOM = 'a plain pure white background without shadows or objects'
+
+/**
+ * `words` is what the user wrote about the place. `light` replaces the light that the place has in its picture. In a
+ * dark setup both are dark already: asked for once more, the face disappears in the shadow.
+ */
+export const blendPrompt = (picture: string, { words = '', light = '', dark = false, framing }: { words?: string; light?: string; dark?: boolean; framing?: Framing } = {}) => {
+  const showsGround = !framing || !isCloseUp(framing) || framing === 'legs' || framing === 'shoes'
+  return [
+    `Image 1 is a photo montage: a person was pasted into a place. Make it one ${picture}.${partShown(framing) ? ` It shows only ${partShown(framing)}.` : ''}`,
+    showsFace(framing)
+      ? 'The person keeps exactly the same pose, position, size, face, hair, clothes and shoes. The face is that of image 2.'
+      : 'Everything keeps exactly the same position, size, shape and color.',
+    // Without it an arm in the shadow may move. The name of the pose is no help: "hand on hip" moves both.
+    isCloseUp(framing) ? '' : 'Every arm, hand, leg and foot stays where it is in image 1.',
+    dark
+      ? `The place stays exactly as it is, dim and dark. The person keeps the light and the shadows of the montage and is brighter than the place.${showsFace(framing) ? ' The face is clearly visible.' : ''}`
+      : light
+        ? `The place keeps its walls, ground, objects and camera, but has a new light, the same as on the person. Light: ${light}.`
+        : 'The place stays exactly as it is. Its light falls on the person.',
+    `${showsGround ? 'The person rests on the ground, which is directly under the body and the feet. ' : ''}The edges around the person are clean.`,
+    words ? `${words}.` : '',
+    'No text, logo or watermark.',
+  ].filter(Boolean).join('\n')
+}
+
+/** The empty place and the shape of the figure in it, both as large as PLATE. */
+export interface RoomPaste {
+  plate: string
+  mask: string
+  /** Where the person goes, and which part of the shot on white that is: all of it, or less in a close-up. */
+  to: Cut
+  from: Cut
+  /** How high the whole shot on white would be in the place. */
+  size: number
+  /** Light and shadow of a chosen setup on the person. */
+  shading?: string
+}
+export const PLATE = { width: 1200, height: 1600 }
+
+/** `person` is the part of the view that is shot on white and `seen` the one that the picture shows. */
+export function pastePlace(person: Cut, seen: Cut): Pick<RoomPaste, 'to' | 'from' | 'size'> | null {
+  const [left, top] = [Math.max(person.x, seen.x), Math.max(person.y, seen.y)]
+  const [right, bottom] = [Math.min(person.x + person.width, seen.x + seen.width), Math.min(person.y + person.height, seen.y + seen.height)]
+  if (right <= left || bottom <= top) return null
+  const inside = (of: Cut): Cut => {
+    const zoom = PLATE.width / of.width
+    const [x, y] = [Math.round((left - of.x) * zoom), Math.round((top - of.y) * zoom)]
+    return { x, y, width: Math.min(PLATE.width - x, Math.round((right - left) * zoom)), height: Math.min(PLATE.height - y, Math.round((bottom - top) * zoom)) }
+  }
+  return { to: inside(seen), from: inside(person), size: Math.round((person.height * PLATE.width) / seen.width) }
+}
+
+/** The part of the place around the figure with some air for hair and clothes, in pixels of the place. */
+export function personCut(box: { left: number; right: number; top: number; bottom: number }, width: number, height: number): Cut {
+  const shape = width / height
+  const h = Math.min(height, Math.max((box.bottom - box.top) / 0.82, (box.right - box.left) / 0.82 / shape)), w = h * shape
+  const place = (middle: number, size: number, max: number) => Math.round(Math.min(Math.max(0, middle - size / 2), max - size))
+  return { x: place((box.left + box.right) / 2, w, width), y: place((box.top + box.bottom) / 2, h, height), width: Math.round(w), height: Math.round(h) }
+}
+
+/** The nodes that hold what the app fills in. */
+export const ROOM_SHOT = { plate: '100', mask: '101', prompt: '113', shading: '124' } as const
+
+/**
+ * Puts the finished person into the place and draws the picture again. Whatever used the finished picture gets the new
+ * one. Null when the workflow is not one of ours.
+ */
+export function withRoomShot(workflow: ComfyWorkflow, { from, to, size }: Pick<RoomPaste, 'to' | 'from' | 'size'>, portraitNodeId: string, prompt: string, { lit = false, dark = false, face = true } = {}): ComfyWorkflow | null {
+  const next: ComfyWorkflow = structuredClone(workflow)
+  const first = (name: string) => Object.entries(next).find(([, node]) => node.class_type === name)
+  const [person, sampler, guider, scheduler, latent, words, noise] = ['VAEDecode', 'SamplerCustomAdvanced', 'CFGGuider', 'Flux2Scheduler', 'EmptyFlux2LatentImage', 'CLIPTextEncode', 'RandomNoise'].map(first)
+  const portrait = next[`${portraitNodeId}2`]
+  if (!person || !sampler || !guider || !scheduler || !latent || !words || !noise || portrait?.class_type !== 'VAEEncode') return null
+  const { x, y, width, height } = to
+  const vae = person[1].inputs.vae
+  const add = (id: string, class_type: string, title: string, inputs: Record<string, unknown>) => { next[id] = { inputs, class_type, _meta: { title: `场景合成 · ${title}` } } }
+  for (const node of Object.values(next)) {
+    for (const [name, value] of Object.entries(node.inputs)) if (Array.isArray(value) && value[0] === person[0]) node.inputs[name] = ['119', 0]
+  }
+  add(ROOM_SHOT.plate, 'LoadImage', '场景', { image: 'plate.png' })
+  add(ROOM_SHOT.mask, 'LoadImageMask', '人体轮廓', { image: 'mask.png', channel: 'red' })
+  add('102', 'ImageScale', '统一尺寸', { image: [person[0], 0], upscale_method: 'lanczos', ...PLATE, crop: 'disabled' })
+  /** The part of the person that is in the picture, in the size it has there. */
+  const inPlace = (id: string, image: string) => {
+    add(id, 'ImageCrop', '入镜部分', { image: [image, 0], ...from })
+    add(`${id}1`, 'ImageScale', '人物大小', { image: [id, 0], upscale_method: 'lanczos', width, height, crop: 'disabled' })
+    return [`${id}1`, 0]
+  }
+  const flat = inPlace('126', '102')
+  // The person may reach out of the outline of the figure, for example with a shoe that is nearer to the camera. So what
+  // is not white near the outline belongs to them too, and small gaps in it are closed: white shoes, lace.
+  // A white edge around the outline is gone after the last step, but stays visible in a dark place.
+  const [margin, edge, gap] = [Math.min(200, Math.round(size * 0.15)), Math.round(size * (dark ? -0.015 : 0.012)), Math.round(size * 0.04)]
+  add('103', 'CropMask', '轮廓取景', { mask: [ROOM_SHOT.mask, 0], x, y, width, height })
+  add('104', 'GrowMask', '头发与衣物的余量', { mask: ['103', 0], expand: margin, tapered_corners: true })
+  const notWhite = ['red', 'green', 'blue'].map((channel, index) => {
+    const id = `105${index + 1}`
+    add(id, 'ImageToMask', '颜色通道', { image: flat, channel })
+    add(`106${index + 1}`, 'InvertMask', '反相', { mask: [id, 0] })
+    add(`107${index + 1}`, 'ThresholdMask', '非白色部分', { mask: [`106${index + 1}`, 0], value: 0.16 })
+    return [`107${index + 1}`, 0]
+  })
+  add('1081', 'MaskComposite', '合并', { destination: notWhite[0], source: notWhite[1], x: 0, y: 0, operation: 'or' })
+  add('1082', 'MaskComposite', '合并', { destination: ['1081', 0], source: notWhite[2], x: 0, y: 0, operation: 'or' })
+  add('1083', 'GrowMask', '填补空隙', { mask: ['1082', 0], expand: gap, tapered_corners: true })
+  add('1084', 'GrowMask', '填补空隙', { mask: ['1083', 0], expand: -gap, tapered_corners: true })
+  add('108', 'MaskComposite', '余量内的人物', { destination: ['104', 0], source: ['1084', 0], x: 0, y: 0, operation: 'multiply' })
+  add('109', 'GrowMask', '轮廓', { mask: ['103', 0], expand: edge, tapered_corners: true })
+  add('110', 'MaskComposite', '人物遮罩', { destination: ['108', 0], source: ['109', 0], x: 0, y: 0, operation: 'or' })
+  // Around the person the white shot only darkens the place: white disappears and the contact shadows stay.
+  // The backdrop is not quite white, so it is brightened first. Otherwise the margin shows as a gray shape.
+  add('128', 'ImageCrop', '人物处的场景', { image: [ROOM_SHOT.plate, 0], x, y, width, height })
+  add('131', 'ImageBlend', '提亮白背景', { image1: flat, image2: flat, blend_factor: 1, blend_mode: 'screen' })
+  add('129', 'ImageBlend', '投影', { image1: ['128', 0], image2: ['131', 0], blend_factor: 1, blend_mode: 'multiply' })
+  add('130', 'ImageCompositeMasked', '投影放入场景', { destination: [ROOM_SHOT.plate, 0], source: ['129', 0], x, y, resize_source: false, mask: ['104', 0] })
+  let source = flat
+  if (lit) {
+    add(ROOM_SHOT.shading, 'LoadImage', '布光的明暗', { image: 'shading.png' })
+    add('125', 'ImageBlend', '按布光着色', { image1: ['102', 0], image2: [ROOM_SHOT.shading, 0], blend_factor: 1, blend_mode: 'multiply' })
+    source = inPlace('127', '125')
+  }
+  add('111', 'ImageCompositeMasked', '放入场景', { destination: ['130', 0], source, x, y, resize_source: false, mask: ['110', 0] })
+  add('112', 'ImageScaleToTotalPixels', '缩放', { image: ['111', 0], upscale_method: 'lanczos', megapixels: 1.0, resolution_steps: 16 })
+  add(ROOM_SHOT.prompt, 'CLIPTextEncode', '提示词', { text: prompt, clip: words[1].inputs.clip })
+  add('114', 'VAEEncode', '编码', { pixels: ['112', 0], vae })
+  add('115', 'ReferenceLatent', '参考', { conditioning: [ROOM_SHOT.prompt, 0], latent: ['114', 0] })
+  if (face) add('116', 'ReferenceLatent', '人像参考', { conditioning: ['115', 0], latent: [`${portraitNodeId}2`, 0] })
+  const positive = [face ? '116' : '115', 0]
+  add('117', 'ConditioningZeroOut', '空反向条件', { conditioning: positive })
+  add('118', 'CFGGuider', 'CFG 引导', { ...guider[1].inputs, positive, negative: ['117', 0] })
+  add('120', 'GetImageSize', '尺寸', { image: ['112', 0] })
+  add('121', 'Flux2Scheduler', '调度', { ...scheduler[1].inputs, width: ['120', 0], height: ['120', 1] })
+  add('122', 'EmptyFlux2LatentImage', '画布', { ...latent[1].inputs, width: ['120', 0], height: ['120', 1] })
+  add('123', 'SamplerCustomAdvanced', '采样', { ...sampler[1].inputs, noise: [noise[0], 0], guider: ['118', 0], sigmas: ['121', 0], latent_image: ['122', 0] })
+  add('119', 'VAEDecode', 'VAE 解码', { samples: ['123', 0], vae })
+  return next
+}

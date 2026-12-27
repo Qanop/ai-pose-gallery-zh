@@ -1,7 +1,8 @@
 // The pose image of a shot, redrawn with the proportions of an adult of about 160-175 cm.
-import { closeUpCut, type Cut, frameCut, type Framing, type HeadSpot, isCloseUp, OUTFIT_PART, shotAs } from '@/lib/framing'
+import { closeUpCut, type Cut, cutAs, frameCut, type Framing, type HeadSpot, isCloseUp, OUTFIT_PART, shotAs, wholeCut } from '@/lib/framing'
+import type { RoomPaste } from '@/lib/roomShot'
 import { LIBRARY_HEADS } from '@/lib/poseHeads'
-import { figureBox, findHead, type HeadOval, headScale, neckPoint, type Pixels, shrinkHead, SLIM } from '@/lib/poseProportions'
+import { farthest, figureBox, findHead, type HeadOval, headScale, neckPoint, type Pixels, shrinkHead, SLIM, withoutHelperLines } from '@/lib/poseProportions'
 import { poseImagePath } from '@/lib/recipeImages'
 import { loadImage } from '@/services/aiShared'
 import type { PoseItem } from '@/types/gallery'
@@ -48,11 +49,13 @@ export async function drawnHead(pose: PoseItem, width: number, height: number): 
   return {
     ...at(neck.x + (head.x - neck.x) * scale, neck.y + (head.y - neck.y) * scale), size: size * zoom,
     hips: at(neck.x + neck.ux * size * 2.5, neck.y + neck.uy * size * 2.5),
+    feet: farthest(small, head, size).map(({ x, y }) => at(x, y)),
   }
 }
 
 /** The upper part of an outfit picture, as wide as it is. */
 export async function outfitPicture(url: string, framing: Framing): Promise<string> {
+  if (!cutAs(framing)) return url
   const { width, height } = await loadImage(url)
   return cutPicture(url, { x: 0, y: 0, width, height: height * OUTFIT_PART[shotAs(framing)] }, width)
 }
@@ -61,14 +64,23 @@ export interface PosePicture {
   url: string
   /** Close-ups: the part to enlarge once the picture is finished, as shares of it. */
   closeUp?: Cut
+  /** The person is put into this place afterwards. */
+  room?: RoomPaste
 }
 
-/** The pose picture in the shot size of the pose. `head` and `within` are measured in a picture that is `width` wide. */
-export async function framePicture(url: string, framing: Framing, head: HeadSpot, width: number, height: number, within?: Cut): Promise<PosePicture> {
-  const cut = frameCut(shotAs(framing), head, width, height, SHAPE)
+/** The part of a picture that is shot, and where the close-up is in it. `head` and `within` are measured in the same pixels. */
+export function shotCuts(framing: Framing, head: HeadSpot, width: number, height: number, within?: Cut): { wide: Cut; closeUp?: Cut } {
+  const size = cutAs(framing)
+  const cut = size ? frameCut(size, head, width, height, SHAPE) : within ?? wholeCut(width, height, SHAPE)
   // A person on the floor can be smaller than the picture from the knees up.
   const wide = within && within.height < cut.height ? within : cut
-  return { url: await cutPicture(url, wide, width), ...(isCloseUp(framing) && { closeUp: closeUpCut(framing, head, wide, SHAPE) }) }
+  return { wide, ...(isCloseUp(framing) && { closeUp: closeUpCut(framing, head, wide, SHAPE) }) }
+}
+
+/** The pose picture in the shot size of the pose. */
+export async function framePicture(url: string, framing: Framing, head: HeadSpot, width: number, height: number): Promise<PosePicture> {
+  const { wide, closeUp } = shotCuts(framing, head, width, height)
+  return { url: await cutPicture(url, wide, width), closeUp }
 }
 
 /** Cuts a part out of a picture and enlarges it. `whole` is the width that `cut` was measured with. */
@@ -79,6 +91,8 @@ async function cutPicture(url: string, cut: Cut, whole: number): Promise<string>
   canvas.width = CUT_WIDTH
   canvas.height = Math.round((CUT_WIDTH * cut.height) / cut.width)
   const context = canvas.getContext('2d')!
+  context.fillStyle = '#fff'
+  context.fillRect(0, 0, canvas.width, canvas.height)
   context.imageSmoothingQuality = 'high'
   context.drawImage(image, cut.x * zoom, cut.y * zoom, cut.width * zoom, cut.height * zoom, 0, 0, canvas.width, canvas.height)
   return canvas.toDataURL('image/png')
@@ -98,9 +112,11 @@ export async function adultPoseImage(pose: PoseItem): Promise<string> {
   const context = draw(image, width, height)
   const zoom = height / SEARCH_HEIGHT
   const neck = neckPoint(small, head)
+  const large = { ...head, x: head.x * zoom, y: head.y * zoom, long: head.long * zoom, short: head.short * zoom }
+  const lines = pose.useDepth || pose.source === 'custom' ? pixelsOf(context) : withoutHelperLines(pixelsOf(context), large)
   const result = shrinkHead(
-    pixelsOf(context),
-    { ...head, x: head.x * zoom, y: head.y * zoom, long: head.long * zoom, short: head.short * zoom },
+    lines,
+    large,
     { ...neck, x: neck.x * zoom, y: neck.y * zoom },
     headScale(pose),
   )

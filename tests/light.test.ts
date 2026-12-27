@@ -8,7 +8,7 @@ import { lightPlan, powerText } from '../src/lib/lightPlan'
 import { lightOptions } from '../src/components/light/lightOptions'
 import { lightBall } from '../src/lib/lightBall'
 import { LIGHT_PRESETS, lightPresets } from '../src/lib/lightPresets'
-import { relight } from '../src/lib/relight'
+import { dimRoom, shading } from '../src/lib/relight'
 import type { Pixels } from '../src/lib/roomCamera'
 
 const SIZE = 96
@@ -155,14 +155,16 @@ test('every ready-made light has a picture and words of its own', () => {
   assert.equal(lightPattern(presets.find(({ id }) => id === 'preset-rembrandt')!.reading), 'rembrandt')
 })
 
-test('the body in the room is lit from the side of the setup, and a dark setup dims the room', () => {
+test('a person in a room is lit from the side of the setup, and a dark setup dims the room', () => {
   const room = picture(() => [200, 190, 180])
   const gray = (lit: Pixels, x: number, y = 0.5) => lit.data[(Math.round(y * SIZE) * SIZE + Math.round(x * SIZE)) * 4]
-  const setup = (light: Partial<LightReading>) => relight(room, normals, { ...DEFAULT_LIGHT, height: 0, ...light })
+  const reading = (light: Partial<LightReading>) => ({ ...DEFAULT_LIGHT, height: 0, ...light })
+  const setup = (light: Partial<LightReading>) => shading(normals, reading(light))
   const [right, left] = [setup({ side: 70, stops: 3 }), setup({ side: -70, stops: 3 })]
   assert.ok(gray(right, 0.8) > gray(right, 0.2) + 60 && gray(left, 0.2) > gray(left, 0.8) + 60)
-  assert.equal(gray(right, 0.02, 0.02), 200, 'the room keeps its light')
-  const dark = setup({ side: 70, backdrop: 'dark' })
+  assert.ok(gray(right, 0.02, 0.02) > gray(right, 0.2) && gray(right, 0.02, 0.02) < gray(right, 0.8), 'hair beside the body gets the middle')
+  assert.equal(gray(dimRoom(room, reading({ side: 70 })), 0.02, 0.02), 200, 'the room keeps its light')
+  const dark = dimRoom(room, reading({ side: 70, backdrop: 'dark' }))
   assert.ok(gray(dark, 0.02, 0.02) < 110 && gray(dark, 0.02, 0.02) > 20, 'dim, but not lost')
   assert.ok(gray(setup({ side: 0, back: 'right' }), 0.91) > gray(setup({ side: 0 }), 0.91) + 40, 'a rim light shows at the edge')
 })

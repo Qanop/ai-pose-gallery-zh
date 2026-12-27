@@ -6,14 +6,16 @@ import { cleanDescription, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, ty
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
 import { canWakeComfy, COMFY_SEEN_KEY, wakeComfy } from '@/services/comfyWake'
 import { FLUX2_KLEIN_SINGLE_IMAGE, loadImage } from '@/services/aiShared'
-import type { HeadSpot } from '@/lib/framing'
-import { framePicture, type PosePicture } from '@/lib/poseImage'
+import type { Cut, HeadSpot } from '@/lib/framing'
+import { pastePlace, personCut, PLATE } from '@/lib/roomShot'
+import { type PosePicture, shotCuts } from '@/lib/poseImage'
 import { type BodyEnds, bodyEnds, drawFigure, foldHiddenLeg, JOINT_COLORS, type Joints, measureFigure, readJoints, turnHead } from '@/lib/bodyFigure'
 import type { PosePhoto } from '@/lib/photoshoot'
 import type { Angle } from '@/lib/poseAngles'
 import { poseImagePath } from '@/lib/recipeImages'
 import { bestSpot, measureRoom, placeBody, readGlb, ROOM_LOADER, type RoomMesh, roomWorkflow, type RoomSpace, seenFrom } from '@/lib/room'
-import { relight } from '@/lib/relight'
+import { dimRoom, shading } from '@/lib/relight'
+import { outlineBody, silhouette } from '@/lib/bodyLines'
 import { FILL_PROMPT, fillGaps, isSteep, knownPixels, type Pixels, redrawRoom, steepCamera } from '@/lib/roomCamera'
 import { fitLight } from '@/lib/lightFit'
 import { faceBox, faceStops, type LightReading, lightWorkflow, readAnswers, surfaceWorkflow } from '@/lib/lightSetup'
@@ -203,7 +205,7 @@ export interface ReadBody {
   figure?: Joints
 }
 const middleOf = (a: Vec3, b: Vec3) => a.map((value, i) => (value + b[i]) / 2) as Vec3
-export const figureBody = (figure: Joints): ReadBody => ({ image: '', body: measureFigure(figure), joints: figure, figure, ends: { head: middleOf(figure.earR, figure.earL), hips: middleOf(figure.hipR, figure.hipL) } })
+export const figureBody = (figure: Joints): ReadBody => ({ image: '', body: measureFigure(figure), joints: figure, figure, ends: { head: middleOf(figure.earR, figure.earL), hips: middleOf(figure.hipR, figure.hipL), knees: [figure.kneeR, figure.kneeL], feet: [figure.ankleR, figure.ankleL] } })
 
 /** Uploads a picture of one person and measures the body in it. */
 export async function readBodyFrom(config: ApiConfig, picture: string, guess: number): Promise<ReadBody> {
@@ -282,7 +284,7 @@ async function toCard(url: string, box: PixelBox, paper: string): Promise<string
 /** All pictures of one body: by ComfyUI, or drawn here for a figure. Half the size is enough for a figure without details. */
 async function renderBody(config: ApiConfig, { image, body, figure }: Pick<ReadBody, 'image' | 'body' | 'figure'>, renders: Record<string, BodyRender>): Promise<Record<string, string>> {
   if (!figure) return renderAll(config, image, body.tilt, renders)
-  return Object.fromEntries(await Promise.all(Object.entries(renders).map(async ([name, { camera, width, height, style, background }]) => {
+  return Object.fromEntries(await Promise.all(Object.entries(renders).map(async ([name, { camera, width, height, style }]) => {
     const drawn = drawFigure(figure, camera, Math.round(width / 2), Math.round(height / 2))
     const canvas = document.createElement('canvas')
     canvas.width = width
@@ -290,11 +292,6 @@ async function renderBody(config: ApiConfig, { image, body, figure }: Pick<ReadB
     const context = canvas.getContext('2d')!
     context.fillStyle = style ? '#000' : '#fff'
     context.fillRect(0, 0, width, height)
-    if (background) {
-      const cut = background.lastIndexOf('/')
-      const file = await comfyFile(config, { filename: background.slice(cut + 1), subfolder: background.slice(0, Math.max(0, cut)), type: 'input' })
-      context.drawImage(await loadImage(await blobToDataUrl(file)), 0, 0, width, height)
-    }
     context.imageSmoothingQuality = 'high'
     context.drawImage(await loadImage(toUrl(style === 'depth' ? drawn.depth : style === 'normals' ? drawn.normals : drawn.figure)), 0, 0, width, height)
     return [name, canvas.toDataURL('image/png')]
@@ -395,8 +392,8 @@ function steepView(config: ApiConfig, pose: PoseItem, body: BodyReading) {
 const HEAD_SIZE = 0.24
 
 function headIn({ ends }: ReadBody, camera: BodyCamera, width: number, height: number): HeadSpot {
-  const head = seenAt(camera, ends.head, width, height)
-  return { x: head.x, y: head.y, size: head.meter * HEAD_SIZE, hips: seenAt(camera, ends.hips, width, height) }
+  const spot = (point: Vec3) => { const { x, y, meter } = seenAt(camera, point, width, height); return { x, y, size: meter * HEAD_SIZE } }
+  return { ...spot(ends.head), hips: spot(ends.hips), knees: ends.knees.map(spot), feet: ends.feet.map(spot) }
 }
 
 /** Where the head is in a pose picture that is no line drawing. The 3D body is seen like in the picture and laid over it. */
@@ -414,16 +411,73 @@ export async function headOfPose(config: ApiConfig, pose: PoseItem, width: numbe
   const [from, to] = [bodyBox(body), bodyBox(picture)]
   if (!from || !to) return null
   const zoom = ((to.bottom - to.top) / (from.bottom - from.top)) * (height / picture.height)
-  const lay = ({ x, y }: { x: number; y: number }) => ({ x: (to.left * width) / picture.width + (x - from.left) * zoom, y: (to.top * height) / picture.height + (y - from.top) * zoom })
+  const over = ({ x, y, size }: { x: number; y: number; size?: number }) => ({ size: (size ?? 0) * zoom, x: (to.left * width) / picture.width + (x - from.left) * zoom, y: (to.top * height) / picture.height + (y - from.top) * zoom })
   const head = headIn(read, camera, view.width, view.height)
-  return { ...lay(head), size: head.size * zoom, hips: lay(head.hips) }
+  return { ...over(head), hips: over(head.hips), knees: head.knees?.map(over), feet: head.feet?.map(over) }
 }
 
-/** The body in front of a background, in the light of the group when it has one. */
-async function renderInRoom(config: ApiConfig, read: ReadBody, render: BodyRender, light?: LightReading): Promise<string> {
-  if (!light) return (await renderBody(config, read, { view: render })).view
-  const { view, normals } = await renderBody(config, read, { view: render, normals: { ...render, style: 'normals', background: undefined } })
-  return toUrl(relight(await pixels(view), await pixels(normals), light))
+const canvasOf = (width: number, height: number) => {
+  const canvas = document.createElement('canvas')
+  canvas.width = width
+  canvas.height = height
+  canvas.getContext('2d', { willReadFrequently: true })
+  return canvas
+}
+function canvasFrom({ data, width, height }: Pixels) {
+  const canvas = canvasOf(width, height)
+  canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0)
+  return canvas
+}
+function lay(canvas: HTMLCanvasElement, image: CanvasImageSource, from: Cut, to: Cut) {
+  const context = canvas.getContext('2d')!
+  context.imageSmoothingQuality = 'high'
+  context.drawImage(image, from.x, from.y, from.width, from.height, to.x, to.y, to.width, to.height)
+}
+/** Around everything white on a black canvas; bodyBox() looks for something dark on white. */
+function whiteBox(canvas: HTMLCanvasElement): PixelBox | null {
+  const { data, width, height } = canvas.getContext('2d')!.getImageData(0, 0, canvas.width, canvas.height)
+  return bodyBox({ data: data.map((value) => 255 - value), width, height })
+}
+
+/** The 3D body as the camera in the room sees it: lines on white, its shape, and the light of a setup on it. */
+async function figureInView(config: ApiConfig, read: ReadBody, camera: BodyCamera, width: number, height: number, light?: LightReading) {
+  const { normals } = await renderBody(config, read, { normals: { camera, width, height, style: 'normals' } })
+  const directions = await pixels(normals)
+  return { picture: canvasFrom(outlineBody(directions)), shape: canvasFrom(silhouette(directions)), shading: light && canvasFrom(shading(directions, light)) }
+}
+
+/** The figure on white next to the empty room. `cut` is the part of the view that is shot, `seen` the one that the picture shows. */
+async function shootInRoom(config: ApiConfig, read: ReadBody, camera: BodyCamera, background: string, width: number, height: number, { cut, seen }: { cut: Cut; seen: Cut }, light?: LightReading): Promise<PosePicture> {
+  const figure = await figureInView(config, read, camera, width, height, light)
+  const slash = background.lastIndexOf('/')
+  const place = await loadImage(await blobToDataUrl(await comfyFile(config, { filename: background.slice(slash + 1), subfolder: background.slice(0, Math.max(0, slash)), type: 'input' })))
+  const show = (image: HTMLCanvasElement | HTMLImageElement, part: Cut, w: number, h: number) => {
+    const canvas = canvasOf(w, h)
+    // The picture of a room has its own number of pixels.
+    const [across, down] = [image.width / width, image.height / height]
+    lay(canvas, image, { x: part.x * across, y: part.y * down, width: part.width * across, height: part.height * down }, { x: 0, y: 0, width: w, height: h })
+    return canvas
+  }
+  const box = whiteBox(show(figure.shape, cut, PLATE.width, PLATE.height))
+  if (!box) throw new Error('No body found')
+  const spot = personCut(box, PLATE.width, PLATE.height)
+  const zoom = cut.width / PLATE.width
+  const near = { x: cut.x + spot.x * zoom, y: cut.y + spot.y * zoom, width: spot.width * zoom, height: spot.height * zoom }
+  const where = pastePlace(near, seen)
+  if (!where) throw new Error('No body found')
+  const plate = show(place, seen, PLATE.width, PLATE.height)
+  if (light) {
+    const context = plate.getContext('2d')!
+    const { data } = dimRoom(context.getImageData(0, 0, PLATE.width, PLATE.height), light)
+    context.putImageData(new ImageData(new Uint8ClampedArray(data), PLATE.width, PLATE.height), 0, 0)
+  }
+  return {
+    url: show(figure.picture, near, CARD.width, CARD.height).toDataURL('image/png'),
+    room: {
+      plate: plate.toDataURL('image/png'), mask: show(figure.shape, seen, PLATE.width, PLATE.height).toDataURL('image/png'), ...where,
+      ...(figure.shading && { shading: show(figure.shading, near, CARD.width / 2, CARD.height / 2).toDataURL('image/png') }),
+    },
+  }
 }
 
 async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
@@ -435,25 +489,23 @@ async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
   if (steep) {
     const background = await steep.scene()
     const camera = seenFrom(body, spot, steep.camera)
-    const zoom = pose.framing ? 2 : 1
-    const view = await renderInRoom(config, read, { camera, width: CARD.width * zoom, height: CARD.height * zoom, background }, room.light)
-    return pose.framing ? framePicture(view, pose.framing, headIn(read, camera, CARD.width, CARD.height), CARD.width, CARD.height) : { url: view }
+    const [width, height] = [CARD.width * 2, CARD.height * 2]
+    return shootInRoom(config, read, camera, background, width, height, framed(pose, headIn(read, camera, width, height), width, height), room.light)
   }
   const background = await sceneUpload(config, room)
   const { camera, crop } = placeBody(room.space, body, spot)
   // Large enough that the used part has the size of a pose card.
-  const zoom = pose.framing ? 2.5 : Math.min(2.5, CARD_HEIGHT / (crop.height * room.space.height))
+  const zoom = Math.min(2.5, (CARD_HEIGHT * (pose.framing ? 2 : 1.5)) / (crop.height * room.space.height))
   const width = Math.round((room.space.width * zoom) / 8) * 8, height = Math.round((room.space.height * zoom) / 8) * 8
-  const view = await renderInRoom(config, read, { camera, width, height, background }, room.light)
-  if (pose.framing) {
-    const within = { x: crop.x * width, y: crop.y * height, width: crop.width * width, height: crop.height * height }
-    return framePicture(view, pose.framing, headIn(read, camera, width, height), width, height, within)
-  }
-  const canvas = document.createElement('canvas')
-  canvas.width = CARD.width
-  canvas.height = CARD.height
-  canvas.getContext('2d')!.drawImage(await loadImage(view), crop.x * width, crop.y * height, crop.width * width, crop.height * height, 0, 0, CARD.width, CARD.height)
-  return { url: canvas.toDataURL('image/png') }
+  const within = { x: crop.x * width, y: crop.y * height, width: crop.width * width, height: crop.height * height }
+  return shootInRoom(config, read, camera, background, width, height, framed(pose, headIn(read, camera, width, height), width, height, within), room.light)
+}
+
+/** The part of the view that the shot size needs, and the one that a close-up shows. */
+function framed({ framing }: PoseItem, head: HeadSpot, width: number, height: number, within: Cut = { x: 0, y: 0, width, height }): { cut: Cut; seen: Cut } {
+  if (!framing) return { cut: within, seen: within }
+  const { wide, closeUp } = shotCuts(framing, head, width, height, within)
+  return { cut: wide, seen: closeUp ? { x: wide.x + closeUp.x * wide.width, y: wide.y + closeUp.y * wide.height, width: closeUp.width * wide.width, height: closeUp.height * wide.height } : wide }
 }
 
 const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([pose.framing, poseImagePath(pose, false), pose.角度, room!.id, room!.url.length, room!.spot, room!.light])
@@ -473,7 +525,7 @@ export function prepareRoomPoses(config: ApiConfig, poses: PoseItem[]) {
   })
 }
 
-/** The pose as a gray figure in its scene, at the size it really has there. */
+/** The pose as a figure on white, seen like in its scene, and the scene to put the person into at the size they really have there. */
 export async function roomPoseImage(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
   await preparing
   return placeOnce(config, pose)

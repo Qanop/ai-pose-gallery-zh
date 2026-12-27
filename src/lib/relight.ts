@@ -1,4 +1,4 @@
-// Lights the gray body in its room before the image model sees it. The model copies the light it sees, but mixes up left
+// Lights a person who is put into a room before the image model sees them. The model copies the light it sees, but mixes up left
 // and right in words: "the left side of the face" can be that of the picture or that of the person.
 import { isBounced, type LightReading, mainSide } from '@/lib/lightSetup'
 import type { Vec3 } from '@/lib/bodyCamera'
@@ -16,8 +16,6 @@ const direction = (side: number, height: number): Vec3 => {
 
 interface Beam { to: Vec3; power: number; wrap: number }
 
-/** The gray of the body in full light. */
-const BODY = 0.34
 const RIM_SIDE = 145
 
 export function beams(light: LightReading): { list: Beam[]; fill: number } {
@@ -37,21 +35,30 @@ export function beams(light: LightReading): { list: Beam[]; fill: number } {
 const DIM = 0.1
 const dimmed = (v: number) => (DIM * v) / (0.5 + v)
 
-/** `normals` shows the direction of every surface of the body, and black where there is none. */
-export function relight({ data, width, height }: Pixels, normals: Pixels, light: LightReading): Pixels {
+/** The room in the brightness of the setup: only a dark one changes it. */
+export function dimRoom({ data, width, height }: Pixels, light: LightReading): Pixels {
   const result = new Uint8ClampedArray(data)
+  if (light.backdrop === 'dark') for (let i = 0; i < data.length; i++) if (i % 4 < 3) result[i] = toByte(dimmed(LINEAR[data[i]]))
+  return { data: result, width, height }
+}
+
+/** Light and shadow on the body as a gray picture to multiply a photo in flat light with. `normals` shows the direction of every surface of the body, and black where there is none. */
+export function shading({ data, width, height }: Pixels, light: LightReading): Pixels {
+  const result = new Uint8ClampedArray(data.length).fill(255)
   const { list, fill } = beams(light)
-  const dim = light.backdrop === 'dark'
+  let sum = 0, count = 0
+  const around: number[] = []
   for (let i = 0; i < data.length; i += 4) {
-    const [r, g, b] = [normals.data[i], normals.data[i + 1], normals.data[i + 2]]
-    if (r + g + b < 60) {
-      if (dim) for (let k = 0; k < 3; k++) result[i + k] = toByte(dimmed(LINEAR[data[i + k]]))
-      continue
-    }
+    const [r, g, b] = [data[i], data[i + 1], data[i + 2]]
+    if (r + g + b < 60) { around.push(i); continue }
     const n = [r / 127.5 - 1, g / 127.5 - 1, b / 127.5 - 1]
     const size = Math.hypot(...n) || 1
     const lit = list.reduce((sum, { to, power, wrap }) => sum + power * Math.max(0, ((n[0] * to[0] + n[1] * to[1] + n[2] * to[2]) / size + wrap) / (1 + wrap)), fill)
-    result[i] = result[i + 1] = result[i + 2] = toByte(BODY * lit)
+    const value = toByte(lit)
+    result.fill(value, i, i + 3)
+    sum += value; count++
   }
+  // Hair and clothes that reach beyond the body.
+  for (const i of around) result.fill(count ? sum / count : 255, i, i + 3)
   return { data: result, width, height }
 }
