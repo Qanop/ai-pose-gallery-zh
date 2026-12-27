@@ -1,6 +1,7 @@
-// Looks at the light set from anywhere and paints it, nearest faces last. No 3D library: a few hundred faces are enough.
+// Looks at the light set from anywhere and paints it, nearest faces last. No 3D library: a few hundred faces and one figure are enough.
+import { drawFigure, type Lamp, roughFigure } from '@/lib/clayFigure'
 import { CAMERA, type GearKind, type Stage, type StageItem, type Vec } from '@/lib/lightScene'
-import { add, axes, type Color, cross, dot, type Face, middle, person, SPREAD, stageFaces, sub, SUN, times, unit, WARM } from '@/lib/stageMesh'
+import { add, axes, type Color, cross, dot, middle, SPREAD, stageFaces, sub, SUN, times, unit, WARM } from '@/lib/stageMesh'
 import type { Backdrop } from '@/lib/lightSetup'
 
 /** Degrees. Turn 0 looks from the camera, 90 from the right edge of the picture; tilt 90 looks straight down. */
@@ -53,14 +54,13 @@ function outline(eye: Eye, points: Vec[]): Spot[] {
   return result.map((point) => flat(eye, point))
 }
 
-export interface Lamp { at: Vec; power: number; soft: boolean }
 const LIGHT: Partial<Record<GearKind, boolean>> = { softbox: true, window: true, head: true, sun: true, flash: true, ring: true, reflector: true }
 export const shines = (item: StageItem) => Boolean(LIGHT[item.kind])
 
 /** How bright each lamp is for the person; `stops` is the difference between both sides of the face. Exposed for the face: strong light from behind may be too bright. */
 export function lamps({ items }: Stage, stops: number): Lamp[] {
   const main = items.filter(({ role }) => role === 'main').length
-  const list = items.filter((item) => shines(item) && item.role !== 'background').map(({ at, role, kind }) => ({ at, soft: kind !== 'head' && kind !== 'sun' && kind !== 'flash', power: role === 'main' ? 1 / main : role === 'rim' ? 1.1 : 0.75 * 2 ** -stops }))
+  const list = items.filter((item) => shines(item) && item.role !== 'background').map(({ at, role, kind }) => ({ at, soft: kind !== 'head' && kind !== 'sun' && kind !== 'flash', power: role === 'main' ? 1 / main : role === 'rim' ? 1.8 : 0.75 * 2 ** -stops }))
   const face = [-60, -30, 0, 30, 60].flatMap((side) => [0, 30].map((up) => brightness([0, 1.59, 0.09], [Math.sin(rad(side)) * Math.cos(rad(up)), Math.sin(rad(up)), Math.cos(rad(side)) * Math.cos(rad(up))], list)))
   const by = 1.05 / Math.max(0.25, ...face)
   return list.map((lamp) => ({ ...lamp, power: lamp.power * by }))
@@ -107,7 +107,6 @@ export function paintStage(context: CanvasRenderingContext2D, { stage, eye, stop
     for (let z = Math.ceil(-wall); z <= 4; z++) line([[-side, 0, z], [side, 0, z]], 'rgba(255,255,255,.09)', 1)
   }
 
-  const list = lamps(stage, stops)
   const main = stage.items.filter((item) => item.role === 'main')
   context.save()
   context.beginPath()
@@ -115,8 +114,7 @@ export function paintStage(context: CanvasRenderingContext2D, { stage, eye, stop
   context.clip()
   for (const { at } of main) {
     context.beginPath()
-    for (const { points, out } of person()) {
-      if (out && dot(out, sub(at, points[0])) < 0) continue
+    for (const points of roughFigure()) {
       const spots = outline(eye, points.map((p): Vec => { const n = Math.min(12, at[1] / Math.max(0.05, at[1] - p[1])); return [at[0] + (p[0] - at[0]) * n, 0.002, at[2] + (p[2] - at[2]) * n] }))
       if (spots.length < 3) continue
       // All in the same direction, or holes appear where two overlap.
@@ -129,25 +127,30 @@ export function paintStage(context: CanvasRenderingContext2D, { stage, eye, stop
   context.restore()
 
   const hits: Hit[] = []
+  const open = new Set(stage.items.filter(({ kind }) => kind === 'window' || kind === 'sun').map(({ id }) => id))
   const faces = stageFaces(stage)
-    .filter((face) => !photo || face.person || stage.items.find(({ id }) => id === face.id)?.kind === 'window' || stage.items.find(({ id }) => id === face.id)?.kind === 'sun')
+    .filter((face) => !photo || (face.id !== undefined && open.has(face.id)))
     .map((face) => { const center = middle(face.points); return { face, center, far: Math.hypot(...sub(center, eye.at)) } })
     .filter(({ face, center }) => !face.out || dot(face.out, sub(eye.at, center)) > 0)
     .sort((a, b) => b.far - a.far)
-  for (const { face, center } of faces) {
+  const paintFaces = (some: typeof faces) => some.forEach(({ face, center }) => {
     const spots = outline(eye, face.points)
-    if (spots.length < 3) continue
+    if (spots.length < 3) return
     const [a, b, c] = face.points
     const out = face.out ?? unit(cross(sub(b, a), sub(c, a)))
-    const chosen = !photo && face.id !== undefined && face.id === picked
-    const by = face.glow ? 1 : face.person ? brightness(center, out, list) : 0.6 + 0.4 * Math.abs(dot(out, unit(sub(eye.at, center)))) + (chosen ? 0.35 : 0)
-    const fill = paintColor(face, by)
+    const by = face.glow ? 1 : 0.6 + 0.4 * Math.abs(dot(out, unit(sub(eye.at, center)))) + (!photo && face.id !== undefined && face.id === picked ? 0.35 : 0)
+    const fill = css(face.color, by, face.alpha)
     context.beginPath(); trace(spots)
     context.fillStyle = fill; context.fill()
     // Closes the hairlines between two faces.
     if (!face.alpha) { context.strokeStyle = fill; context.lineWidth = 0.7; context.stroke() }
     if (face.id) hits.push({ id: face.id, points: spots })
-  }
+  })
+  // Compared with the body at the same height, or a tall stand behind it would be painted over it.
+  const behind = ({ center, far }: typeof faces[number]) => far > Math.hypot(...sub([0, clamp(center[1], 0, 1.7), 0], eye.at))
+  paintFaces(faces.filter(behind))
+  paintFigure(context, eye, lamps(stage, stops), photo ? 0 : 0.16)
+  paintFaces(faces.filter((face) => !behind(face)))
   if (!front) paintWall()
   if (photo) return hits
 
@@ -222,7 +225,17 @@ export function paintStage(context: CanvasRenderingContext2D, { stage, eye, stop
 }
 
 const clamp = (value: number, min: number, max: number) => Math.min(Math.max(value, min), Math.max(min, max))
-const paintColor = ({ color, alpha }: Face, by: number) => css(color, by, alpha)
+
+let easel: HTMLCanvasElement | undefined
+function paintFigure(context: CanvasRenderingContext2D, eye: Eye, list: Lamp[], fill: number) {
+  // Twice as fine as the screen on normal displays, so the outline is smooth.
+  const sharp = Math.max(2, context.getTransform().a), drawn = drawFigure(eye, list, sharp, fill)
+  if (!drawn) return
+  easel ??= document.createElement('canvas')
+  easel.width = drawn.width; easel.height = drawn.height
+  easel.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(drawn.pixels.buffer), drawn.width, drawn.height), 0, 0)
+  context.drawImage(easel, drawn.x / sharp, drawn.y / sharp, drawn.width / sharp, drawn.height / sharp)
+}
 
 function hull(points: Spot[]): Spot[] {
   const sorted = [...points].sort((a, b) => a.x - b.x || a.y - b.y)

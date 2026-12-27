@@ -1,4 +1,4 @@
-// The light set as flat colored faces: a person, lamps on stands, boards, the camera and the wall.
+// The gear of a light set as flat colored faces: lamps on stands, boards, windows and the camera. The person is in clayFigure.
 import type { GearKind, Stage, StageItem, Vec } from '@/lib/lightScene'
 
 export type Color = [number, number, number]
@@ -11,7 +11,6 @@ export interface Face {
   glow?: boolean
   alpha?: number
   id?: string
-  person?: boolean
 }
 
 export const add = (a: Vec, b: Vec): Vec => [a[0] + b[0], a[1] + b[1], a[2] + b[2]]
@@ -68,38 +67,8 @@ const box = (center: Vec, a: Axes, w: number, h: number, d: number, color: Color
   skin([-d / 2, d / 2].map((z) => [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => put(center, a, x, y, z))), color, look)
 const sheet = (center: Vec, a: Axes, w: number, h: number, color: Color, look?: Look): Face => ({ points: [[-w / 2, -h / 2], [w / 2, -h / 2], [w / 2, h / 2], [-w / 2, h / 2]].map(([x, y]) => put(center, a, x, y)), color, ...look })
 
-const METAL: Color = [96, 99, 108], BLACK: Color = [44, 45, 51], SKIN: Color = [214, 206, 198], CLOTH: Color = [176, 180, 190]
+const METAL: Color = [96, 99, 108], BLACK: Color = [44, 45, 51]
 const UPRIGHT = axes([0, 1, 0])
-
-/** Height, half the width and half the depth of the body from the hips to the neck. */
-const BODY: Vec[] = [[0.8, 0.15, 0.1], [0.87, 0.17, 0.115], [0.95, 0.166, 0.112], [1.06, 0.132, 0.092], [1.16, 0.14, 0.1], [1.27, 0.16, 0.112], [1.35, 0.17, 0.1], [1.4, 0.15, 0.08], [1.44, 0.095, 0.062], [1.47, 0.052, 0.05]]
-const smooth = (rows: Vec[], steps: number): Vec[] => rows.slice(1).flatMap((to, i) => {
-  const from = rows[i], before = rows[Math.max(0, i - 1)], after = rows[Math.min(rows.length - 1, i + 2)]
-  return Array.from({ length: steps }, (_, k) => {
-    const n = (k + 1) / steps
-    return from.map((p1, c) => { const [p0, p2, p3] = [before[c], to[c], after[c]]; return p1 + 0.5 * n * (p2 - p0 + n * (2 * p0 - 5 * p1 + 4 * p2 - p3 + n * (3 * (p1 - p2) + p3 - p0))) }) as Vec
-  })
-})
-
-function build(): Face[] {
-  const look = { person: true }
-  const rows = [BODY[0], ...smooth(BODY, 3)]
-  const body = rows.slice(1).flatMap(([y, x, z], i) => skin([ring([0, rows[i][0], 0], UPRIGHT, rows[i][1], rows[i][2], 32), ring([0, y, 0], UPRIGHT, x, z, 32)], CLOTH, look))
-  const limb = (from: Vec, to: Vec, r1: number, r2: number, color: Color) => [...tube(from, to, r1, r2, color, look, 14), ...ball(to, [r2, r2, r2], color, look, 12, 8)]
-  const sides = [-1, 1].flatMap((s) => [
-    ...limb([0.085 * s, 0.86, 0], [0.095 * s, 0.47, 0.01], 0.082, 0.055, CLOTH), ...limb([0.095 * s, 0.47, 0.01], [0.1 * s, 0.07, -0.01], 0.055, 0.038, CLOTH),
-    ...ball([0.1 * s, 0.04, 0.05], [0.045, 0.04, 0.12], BLACK, look, 10, 6),
-    ...tube([0.05 * s, 1.425, 0], [0.172 * s, 1.362, 0], 0.045, 0.055, CLOTH, look, 14),
-    ...ball([0.172 * s, 1.36, 0], [0.056, 0.056, 0.056], CLOTH, look, 14, 10),
-    ...limb([0.185 * s, 1.35, 0], [0.225 * s, 1.1, -0.01], 0.05, 0.039, CLOTH), ...limb([0.225 * s, 1.1, -0.01], [0.23 * s, 0.86, 0.05], 0.037, 0.026, SKIN),
-    ...ball([0.23 * s, 0.8, 0.06], [0.027, 0.065, 0.034], SKIN, look, 10, 6),
-  ])
-  const nose = ball([0, 1.575, 0.1], [0.012, 0.024, 0.018], SKIN, look, 8, 6)
-  return [...body, ...sides, ...tube([0, 1.42, 0], [0, 1.53, 0.01], 0.052, 0.048, SKIN, look, 16), ...ball([0, 1.59, 0.01], [0.077, 0.11, 0.092], SKIN, look, 26, 20), ...nose]
-}
-let built: Face[] | undefined
-/** 1.70 m tall, looking at the camera. */
-export const person = () => (built ??= build())
 
 function stand(top: Vec, id: string, base: Vec = [top[0], 0, top[2]]): Face[] {
   const look = { id }, foot = 0.42
@@ -158,4 +127,4 @@ function gear(item: StageItem, wall: number): Face[] {
   }
 }
 
-export const stageFaces = (stage: Stage): Face[] => [...person(), ...stage.items.flatMap((item) => gear(item, stage.wall))]
+export const stageFaces = (stage: Stage): Face[] => stage.items.flatMap((item) => gear(item, stage.wall))

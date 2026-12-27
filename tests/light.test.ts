@@ -6,6 +6,7 @@ import { DEFAULT_LIGHT, faceBox, faceStops, isBounced, lightDifferences, lightGu
 import { applyEdit, type Edit, measureLook, NO_EDIT, scaleEdit, suggestEdit } from '../src/lib/photoLook'
 import { lightPlan, powerText } from '../src/lib/lightPlan'
 import { lightScene, measure } from '../src/lib/lightScene'
+import { drawFigure, figure, lit } from '../src/lib/clayFigure'
 import { brightness, hitAt, lamps, orbit, project, throughCamera } from '../src/lib/stageView'
 import { lightOptions } from '../src/components/light/lightOptions'
 import { lightBall } from '../src/lib/lightBall'
@@ -250,4 +251,15 @@ test('the 3D set is in the picture from every side and shows left and right as t
   assert.ok(brightness([0, 1.6, 0], [1, 0, 0], lit) > 3 * brightness([0, 1.6, 0], [-1, 0, 0], lit), 'the right side of the face is bright')
   const hits = [{ id: 'back', points: [[0, 0], [10, 0], [10, 10], [0, 10]] }, { id: 'front', points: [[5, 5], [15, 5], [15, 15], [5, 15]] }].map(({ id, points }) => ({ id, points: points.map(([x, y]) => ({ x, y, far: 1 })) }))
   assert.deepEqual([hitAt(hits, 7, 7), hitAt(hits, 2, 2), hitAt(hits, 20, 20), hitAt(hits, 20, 15, 10)], ['front', 'back', undefined, 'front'])
+})
+
+test('the clay person is 1.70 m tall, stands on the floor and is brighter on the side of the lamp', () => {
+  const { points } = figure(), heights = Array.from(points).filter((_, i) => i % 3 === 1)
+  const [low, high] = [heights.reduce((a, b) => Math.min(a, b)), heights.reduce((a, b) => Math.max(a, b))]
+  assert.ok(Math.abs(high - 1.7) < 0.01 && Math.abs(low) < 0.01, `${low} to ${high}`)
+  const lamp = [{ at: [1.5, 1.8, 0.8] as [number, number, number], power: 1, soft: true }], light = lit(lamp)
+  const mean = (side: number) => { const list = Array.from(light).filter((_, n) => points[n * 3] * side > 0.05 && points[n * 3 + 1] > 1.5); return list.reduce((a, b) => a + b, 0) / list.length }
+  assert.ok(mean(1) > mean(-1) * 2)
+  const drawn = drawFigure(throughCamera(lightScene(preset('rembrandt'), 'lamp', 'full'), 300, 225), lamp, 1)!
+  assert.ok(drawn.height > 120 && drawn.pixels.some(Boolean))
 })
