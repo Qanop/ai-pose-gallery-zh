@@ -247,6 +247,11 @@ function shotLook(recipe: RecipeState): ShotLook | undefined {
   return costume ? { kind: 'costume', id: costume.id, name: costume.服装名称 } : undefined
 }
 
+export function removeShots(state: PhotoshootState, ids: string[]): PhotoshootState {
+  const gone = new Set(ids)
+  return { ...state, shots: state.shots.filter((shot) => !gone.has(shot.id)) }
+}
+
 export function toggleFavorite(state: PhotoshootState, id: string): PhotoshootState {
   return { ...state, shots: state.shots.map((shot) => (shot.id === id ? { ...shot, favorite: shot.favorite ? undefined : true } : shot)) }
 }

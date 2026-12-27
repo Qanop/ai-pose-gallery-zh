@@ -3,7 +3,7 @@ import { idbDelete, idbRead, idbWrite } from '@/lib/idbStorage'
 import { toast } from '@/lib/notifications'
 import {
   activeSet, addPoses, createSet, EMPTY_PHOTOSHOOT, type JobTarget, patchPose, patchSet, type PhotoshootState, type PosePhoto,
-  removePose, removeSet, type SceneItem, type SetLight, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
+  removePose, removeSet, removeShots, type SceneItem, type SetLight, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
 } from '@/lib/photoshoot'
 import type { ScenePhoto } from '@/lib/sceneExtract'
 import { addAngleOption, type Angle, anglePoseId, type MyPose, replacePoseImage } from '@/lib/poseAngles'
@@ -103,9 +103,16 @@ export async function deleteSet(id: string) {
   await idbDelete(keys).catch(reportFailure)
 }
 
-export async function deleteShot(id: string) {
-  await updatePhotoshoot((state) => ({ ...state, shots: state.shots.filter((shot) => shot.id !== id) }))
-  await idbDelete([shotImageKey(id)]).catch(reportFailure)
+/** False when the list could not be saved; the images are kept then. */
+export async function deleteShots(ids: string[]): Promise<boolean> {
+  try {
+    await photoshoot.update((state) => removeShots(state, ids))
+  } catch {
+    reportFailure()
+    return false
+  }
+  await idbDelete(ids.map(shotImageKey)).catch(reportFailure)
+  return true
 }
 
 /** Reference images stay small: the library uses 900 x 1200. */

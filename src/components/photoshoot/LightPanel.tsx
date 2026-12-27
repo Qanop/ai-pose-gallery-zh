@@ -60,7 +60,7 @@ export function LightPanel({ set }: { set: PoseSet }) {
       {own.length > 0 && <><h3 className="text-sm font-medium">{t('来自我的照片')}</h3>{tiles(own)}</>}
       {current && (
         <div className="grid min-w-0 gap-3">
-          <div><Button size="sm" variant="outline" aria-expanded={built} onClick={() => setBuilt(!built)}><BoxIcon />{built ? t('收起立体布光图') : t('立体查看灯与器材：{name}', { name: current.name })}</Button></div>
+          <div><Button size="sm" variant="outline" className="h-auto min-h-8 max-w-full py-1.5 text-left whitespace-normal" aria-expanded={built} onClick={() => setBuilt(!built)}><BoxIcon />{built ? t('收起立体布光图') : t('立体查看灯与器材：{name}', { name: current.name })}</Button></div>
           {built && <LightStage key={current.id} light={current.reading} surface="bg-background" />}
         </div>
       )}

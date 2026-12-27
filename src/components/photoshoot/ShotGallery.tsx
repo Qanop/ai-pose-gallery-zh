@@ -1,4 +1,4 @@
-import { ColumnsIcon, DownloadIcon, LoaderCircleIcon, StarIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react'
+import { CheckIcon, ColumnsIcon, DownloadIcon, LoaderCircleIcon, SquareCheckIcon, StarIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react'
 import { Fragment, useEffect, useRef, useState } from 'react'
 import { Section } from '@/components/common/FormSection'
 import { ImageViewer } from '@/components/common/ImageViewer'
@@ -9,7 +9,7 @@ import { toast } from '@/lib/notifications'
 import { earlierShot, markSeen, type PoseSet, type Shot, toggleFavorite } from '@/lib/photoshoot'
 import { poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
-import { deleteShot, downloadShots, updatePhotoshoot, useShotImage } from '@/store/photoshootStore'
+import { deleteShots, downloadShots, updatePhotoshoot, useShotImage } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
 import type { PoseItem } from '@/types/gallery'
 import { FixShotDialog } from './FixShotDialog'
@@ -49,6 +49,10 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
   const [fixed, setFixed] = useState({ poseId: '', count: 0 })
   const [filter, setFilter] = useState(false)
   const [packing, setPacking] = useState(false)
+  /** Shots chosen for deletion; null while not selecting. Another group starts without a selection. */
+  const [selection, setSelection] = useState<{ setId: string; ids: string[] } | null>(null)
+  const picked = selection?.setId === set.id ? selection.ids : null
+  const setPicked = (ids: string[] | null) => setSelection(ids && { setId: set.id, ids })
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => { if (follow) showTile(root.current) }, [follow])
   useEffect(() => { if (fixed.count) showTile(root.current, fixed.poseId) }, [fixed])
@@ -65,7 +69,7 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
   const sorted = [...groups.flatMap((group) => group.shots), ...orphans]
   const nameOf = (shot: Shot) => { const pose = set.poses.find((item) => item.id === shot.poseId); return pose ? poseName(pose) : shot.poseName }
   const fixOf = (shot: Shot) => (canShoot && set.poses.some((pose) => pose.id === shot.poseId) ? () => setFixing(shot) : undefined)
-  const card = (shot: Shot) => <ShotCard key={shot.id} shot={shot} name={nameOf(shot)} onZoom={() => view(shot.id)} onFix={fixOf(shot)} />
+  const card = (shot: Shot) => <ShotCard key={shot.id} shot={shot} name={nameOf(shot)} onZoom={() => view(shot.id)} onFix={fixOf(shot)} picked={picked?.includes(shot.id)} onPick={() => picked && setPicked(picked.includes(shot.id) ? picked.filter((id) => id !== shot.id) : [...picked, shot.id])} />
   const viewing = sorted.findIndex((shot) => shot.id === viewingId)
   const view = (id: string) => {
     setViewingId(id)
@@ -80,6 +84,17 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
     } finally {
       setPacking(false)
     }
+  }
+  // Only what is on screen counts: a shot hidden by the favorites filter is never deleted.
+  const chosen = picked ? sorted.filter((shot) => picked.includes(shot.id)) : []
+  const allChosen = chosen.length === sorted.length
+  const deleteChosen = async () => {
+    const n = chosen.length
+    const starred = chosen.filter((shot) => shot.favorite).length
+    if (!window.confirm(starred ? t('删除选中的 {n} 张成片（其中 {m} 张已收藏）？此操作无法撤销。', { n, m: starred }) : t('删除选中的 {n} 张成片？此操作无法撤销。', { n }))) return
+    if (!await deleteShots(chosen.map((shot) => shot.id))) return
+    setPicked(null)
+    toast.success(t('已删除 {n} 张成片', { n }))
   }
   const step = (by: number) => view(sorted[(viewing + by + sorted.length) % sorted.length].id)
 
@@ -96,12 +111,21 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
               ))}
             </div>
           )}
+          {!picked && <Button variant="outline" onClick={() => setPicked([])}><SquareCheckIcon />{t('选择')}</Button>}
           <Button variant="outline" disabled={packing} onClick={() => void download()}>
             {packing ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadIcon />}
             {packing ? t('正在打包…') : onlyFavorites ? t('下载收藏（{n}）', { n: favorites }) : t('全部下载（{n}）', { n: shots.length })}
           </Button>
         </>
       )}>
+        {picked && sorted.length > 0 && (
+          <div role="toolbar" aria-label={t('批量删除成片')} className="sticky top-16 z-20 col-span-full flex flex-wrap items-center gap-2 rounded-2xl bg-background p-2 shadow-md ring-1 ring-border">
+            <span role="status" className="grow pl-2 text-sm font-medium whitespace-nowrap tabular-nums">{chosen.length ? t('已选 {n} 张', { n: chosen.length }) : t('点选要删除的成片')}</span>
+            <Button autoFocus variant="outline" className="min-h-11" onClick={() => setPicked(allChosen ? [] : sorted.map((shot) => shot.id))}>{allChosen ? t('取消全选') : t('全选（{n}）', { n: sorted.length })}</Button>
+            <Button variant="destructive" className="min-h-11" disabled={!chosen.length} onClick={() => void deleteChosen()}><Trash2Icon />{t('删除')}</Button>
+            <Button variant="ghost" className="min-h-11" onClick={() => setPicked(null)}>{t('取消')}</Button>
+          </div>
+        )}
         {groups.map(({ pose, states, shots: taken }) => (
           <Fragment key={pose.id}>
             {taken.map(card)}
@@ -161,28 +185,34 @@ function PendingShot({ pose, state }: { pose: PoseItem; state: JobState }) {
   )
 }
 
-function ShotCard({ shot, name, onZoom, onFix }: { shot: Shot; name: string; onZoom: () => void; onFix?: () => void }) {
+/** While selecting (`picked` is set), a click on the image chooses it and the other buttons are away. */
+function ShotCard({ shot, name, onZoom, onFix, picked, onPick }: { shot: Shot; name: string; onZoom: () => void; onFix?: () => void; picked?: boolean; onPick: () => void }) {
   const { url, extension } = useShotImage(shot.id)
   const look = lookName(shot)
+  const selecting = picked !== undefined
   return (
-    <div className={cn('relative min-w-0 rounded-2xl bg-background p-2', shot.isNew && 'ring-2 ring-emerald-600')}>
+    <div className={cn('relative min-w-0 rounded-2xl bg-background p-2', selecting ? picked && 'ring-3 ring-emerald-600' : shot.isNew && 'ring-2 ring-emerald-600')}>
       {shot.isNew && <span className="pointer-events-none absolute top-3.5 left-3.5 z-10 rounded-full bg-emerald-600 px-2 py-0.5 text-xs font-semibold text-white">{t('新成片')}</span>}
-      {url ? (
-        <button type="button" aria-label={t('放大：{name}', { name })} onClick={onZoom} className="block aspect-3/4 w-full cursor-zoom-in overflow-hidden rounded-xl bg-muted">
-          <img src={url} alt={name} className="h-full w-full object-contain" />
-        </button>
-      ) : <Skeleton className="aspect-3/4 rounded-xl" />}
-      <button type="button" aria-label={t('收藏：{name}', { name })} aria-pressed={Boolean(shot.favorite)} onClick={() => void updatePhotoshoot((state) => toggleFavorite(state, shot.id))} className="absolute top-3 right-3 flex size-9 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
-        <StarIcon className={cn('size-4', shot.favorite && 'fill-amber-400 text-amber-400')} />
+      <button type="button" disabled={!url && !selecting} aria-label={selecting ? t('选择成片：{name}', { name }) : t('放大：{name}', { name })} aria-pressed={picked} onClick={selecting ? onPick : onZoom} className={cn('block aspect-3/4 w-full overflow-hidden rounded-xl bg-muted', !selecting && 'cursor-zoom-in')}>
+        {url ? <img src={url} alt={name} className="h-full w-full object-contain" /> : <Skeleton className="h-full rounded-xl" />}
       </button>
-      <div className="mt-2 truncate text-xs font-medium" title={name}>{name}</div>
+      {selecting ? (
+        <span aria-hidden className={cn('pointer-events-none absolute top-3 right-3 flex size-9 items-center justify-center rounded-full border-2 border-white shadow', picked ? 'bg-emerald-600 text-white' : 'bg-black/40')}>{picked && <CheckIcon className="size-5" />}</span>
+      ) : (
+        <button type="button" aria-label={t('收藏：{name}', { name })} aria-pressed={Boolean(shot.favorite)} onClick={() => void updatePhotoshoot((state) => toggleFavorite(state, shot.id))} className="absolute top-3 right-3 flex size-9 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/80">
+          <StarIcon className={cn('size-4', shot.favorite && 'fill-amber-400 text-amber-400')} />
+        </button>
+      )}
+      <div className="mt-2 truncate text-xs font-medium" title={name}>{selecting && shot.favorite && <StarIcon aria-label={t('收藏')} className="mr-1 inline size-3.5 fill-amber-400 text-amber-500" />}{name}</div>
       {look && <div className="mt-0.5 truncate text-xs text-muted-foreground" title={look}>{look}</div>}
       <time dateTime={new Date(shot.createdAt).toISOString()} className="mt-0.5 block text-xs text-muted-foreground tabular-nums">{[shot.place?.name, shotTime(shot)].filter(Boolean).join(' · ')}</time>
-      <div className="mt-1.5 flex gap-1">
-        <Button variant="outline" className="flex-1" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>
-        <Button size="icon" variant="outline" asChild><a href={url || undefined} download={`photoshoot-${shot.id}.${extension}`} aria-label={t('下载')}><DownloadIcon /></a></Button>
-        <Button size="icon" variant="ghost" aria-label={t('删除成片：{name}', { name })} onClick={() => { if (window.confirm(t('删除这张成片？此操作无法撤销。'))) void deleteShot(shot.id) }}><Trash2Icon /></Button>
-      </div>
+      {!selecting && (
+        <div className="mt-1.5 flex gap-1">
+          <Button variant="outline" className="flex-1" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>
+          <Button size="icon" variant="outline" asChild><a href={url || undefined} download={`photoshoot-${shot.id}.${extension}`} aria-label={t('下载')}><DownloadIcon /></a></Button>
+          <Button size="icon" variant="ghost" aria-label={t('删除成片：{name}', { name })} onClick={() => { if (window.confirm(t('删除这张成片？此操作无法撤销。'))) void deleteShots([shot.id]) }}><Trash2Icon /></Button>
+        </div>
+      )}
     </div>
   )
 }

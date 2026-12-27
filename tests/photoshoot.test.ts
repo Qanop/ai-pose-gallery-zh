@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt, ownPrompt,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, removeShots, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt, ownPrompt,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -406,6 +406,14 @@ test('a fixed shot is compared with its original, any other one with the shot be
   const starred = toggleFavorite({ ...group(), shots }, '2')
   assert.deepEqual(starred.shots.filter((item) => item.favorite).map((item) => item.id), ['2'])
   assert.equal(toggleFavorite(starred, '2').shots.some((item) => item.favorite), false)
+})
+
+test('deleting several shots keeps all the others', () => {
+  const shots = ['1', '2', '3'].map((id): Shot => ({ ...shot('a'), id }))
+  const state = { ...group(), shots }
+  assert.deepEqual(removeShots(state, ['1', '3']).shots.map((item) => item.id), ['2'])
+  assert.deepEqual(removeShots(state, []).shots, shots)
+  assert.equal(removeShots(state, ['1']).sets, state.sets)
 })
 
 test('downloads keep the gallery order in names every system accepts', async () => {

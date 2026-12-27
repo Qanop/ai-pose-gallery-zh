@@ -1480,6 +1480,16 @@ const dict: Record<string, string> = {
   "之前": "Before",
   "之后": "After",
   "与白模一致": "As in the drawing",
+  "选择": "Select",
+  "批量删除成片": "Delete several shots",
+  "已选 {n} 张": "{n} selected",
+  "点选要删除的成片": "Click the shots to delete",
+  "取消全选": "Select none",
+  "全选（{n}）": "Select all ({n})",
+  "选择成片：{name}": "Select shot: {name}",
+  "删除选中的 {n} 张成片？此操作无法撤销。": "Delete {n} selected {n|shot|shots}? This cannot be undone.",
+  "删除选中的 {n} 张成片（其中 {m} 张已收藏）？此操作无法撤销。": "Delete {n} selected {n|shot|shots}, including {m} {m|favorite|favorites}? This cannot be undone.",
+  "已删除 {n} 张成片": "{n} {n|shot|shots} deleted",
 }
 
 export default dict
