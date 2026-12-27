@@ -7,6 +7,8 @@ import { applyWorkflowOverrides, getWorkflowImages, validateReferenceCombination
 import { adultPoseImage, drawnHead, framePicture, outfitPicture, type PosePicture } from '@/lib/poseImage'
 import { CLOSE_UP, promptFamily } from '@/lib/shotPrompt'
 import { poseImagePath } from '@/lib/recipeImages'
+import { t } from '@/i18n'
+import { activeLoras, fileName, LORA_NODE, lorasFor, loraTitle, withLoras, withLoraWords } from '@/lib/loras'
 import { ComfyAsleepError, wakeComfy } from './comfyWake'
 import {
   ComfySubmissionRejectedError,
@@ -770,10 +772,16 @@ async function generateWithComfyUi(params: {
   report({ stage: 'check', message: '正在检查 ComfyUI 服务与模型…' })
   await wakeComfy(baseUrl)
   await testComfyConnection(baseUrl, apiKey)
-  const schemas = await fetchComfyObjectInfo(baseUrl, apiKey, cp.workflowJson)
+  const loras = lorasFor(cp.workflowJson, cp.loras)
+  const schemas = await fetchComfyObjectInfo(baseUrl, apiKey, withLoras(cp.workflowJson, loras))
+  const installed = activeLoras(loras).length ? comboOptions(schemas[LORA_NODE]?.input?.required?.lora_name) : undefined
+  const missing = installed ? activeLoras(loras).filter(({ file }) => !installed.some((name) => fileName(name) === fileName(file))) : []
+  if (missing.length) {
+    throw new Error(`[ComfyUI] ${t('找不到 LoRA：{names}。请把文件放回 ComfyUI 的 models/loras 文件夹，或在「模型与参数」中移除它。', { names: missing.map(({ file }) => loraTitle(file)).join(', ') })}`)
+  }
   const extraImageNodes = getWorkflowImages(cp.workflowJson, [cp.portraitNodeId, cp.costumeNodeId, cp.poseNodeId, cp.stitchedNodeId], schemas)
   const extraImages = recipe.workflowImagesIdentity === workflowIdentity(cp.workflowJson) ? recipe.workflowImages || {} : {}
-  const selectedJson = applyWorkflowOverrides(cp.workflowJson, cp.parameterOverrides, schemas)
+  const selectedJson = withLoras(applyWorkflowOverrides(cp.workflowJson, cp.parameterOverrides, schemas), loras)
   const check = await checkComfyWorkflow(baseUrl, apiKey, selectedJson, [
     cp.portraitNodeId,
     cp.costumeNodeId,
@@ -870,11 +878,13 @@ async function generateWithComfyUi(params: {
     const inputs = workflow[cp.promptNodeId].inputs
     for (const field of ['prompt', 'text', 'string', 'positive']) {
       if (typeof inputs[field] === 'string') {
-        inputs[field] = prompt
+        inputs[field] = withLoraWords(prompt, loras)
         break
       }
     }
   }
+  const enlarged = workflow[CLOSE_UP.prompt]
+  if (crop?.class_type === 'ImageCrop' && typeof enlarged?.inputs.text === 'string') enlarged.inputs.text = withLoraWords(enlarged.inputs.text, loras)
 
   // 3. 随机化种子
   if (cp.randomizeSeed) {

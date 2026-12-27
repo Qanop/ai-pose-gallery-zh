@@ -147,8 +147,20 @@ export interface WorkflowParameterOverrides {
   values: Record<string, Record<string, WorkflowScalar>>
 }
 
+export interface LoraChoice {
+  /** As ComfyUI lists it, with its folder below models/loras. */
+  file: string
+  strength: number
+  /** Off keeps the file in the list. */
+  on?: boolean
+  /** Some LoRAs only work when the prompt has these words. */
+  words?: string
+}
+
 export interface ComfyUiParams {
   parameterOverrides?: WorkflowParameterOverrides
+  /** By model file, because a LoRA fits only one model. */
+  loras?: Record<string, LoraChoice[]>
   workflowPreset: 'qwen2509_3img' | 'qwen2509_2img' | 'flux2klein_3img' | 'flux2klein_2img' | 'qwen21_3img' | 'qwen21_2img' | 'custom'
   workflowJson: string
   promptNodeId: string

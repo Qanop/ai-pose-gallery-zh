@@ -223,7 +223,7 @@ export function fillShotPrompt(template: string, pose: PoseItem, scene: string, 
 export const SCENE_NODE = '70'
 
 /** The finished picture is brought to this size, so the app knows the pixels of the part it enlarges. */
-export const CLOSE_UP = { node: '81', width: 1536, height: 2048 } as const
+export const CLOSE_UP = { node: '81', prompt: '84', width: 1536, height: 2048 } as const
 
 /**
  * FLUX.2 keeps the first image and changes it to match the others, so the pose comes first.
@@ -286,8 +286,8 @@ export function poseFirstConfig(config: ApiConfig, { characterSheet = false, out
     add(crop, 'ImageCrop', '取景', { image: ['80', 0], width, height, x: 0, y: 0 })
     add('82', 'ImageScaleToTotalPixels', '放大', { image: [crop, 0], upscale_method: 'lanczos', megapixels: 1.0, resolution_steps: 16 })
     add('83', 'VAEEncode', '编码', { pixels: ['82', 0], vae: decode.inputs.vae })
-    add('84', 'CLIPTextEncode', '提示词', { text: closeUp, clip: workflow[params.promptNodeId].inputs.clip })
-    add('85', 'ReferenceLatent', '参考', { conditioning: ['84', 0], latent: ['83', 0] })
+    add(CLOSE_UP.prompt, 'CLIPTextEncode', '提示词', { text: closeUp, clip: workflow[params.promptNodeId].inputs.clip })
+    add('85', 'ReferenceLatent', '参考', { conditioning: [CLOSE_UP.prompt, 0], latent: ['83', 0] })
     add('86', 'ConditioningZeroOut', '空反向条件', { conditioning: ['85', 0] })
     add('87', 'CFGGuider', 'CFG 引导', { ...guider.inputs, positive: ['85', 0], negative: ['86', 0] })
     add('88', 'RandomNoise', '随机噪声', { noise_seed: 20261227 })

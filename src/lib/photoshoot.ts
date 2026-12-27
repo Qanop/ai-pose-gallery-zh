@@ -475,6 +475,8 @@ export function proposalConfig(config: ApiConfig, aspect: PhotoAspect): ApiConfi
       ...config.comfyuiParams,
       ...comfy,
       parameterOverrides: undefined,
+      // Mannequins, outfits and scenes are copied from a photo; a style would change them.
+      loras: undefined,
       randomizeSeed: true,
     },
   }

@@ -14,6 +14,7 @@ import { useStartJobs } from '@/components/photoshoot/useStartJobs'
 import { ModelSettings } from '@/components/studio/ModelSettings'
 import { Skeleton } from '@/components/ui/skeleton'
 import { t, useEnglishNames } from '@/i18n'
+import { activeLoras, lorasFor } from '@/lib/loras'
 import { activeSet, burstBlockers, groupTemplate, markSeen } from '@/lib/photoshoot'
 import { promptFamily } from '@/lib/shotPrompt'
 import { COMFYUI_WORKFLOW_TEMPLATES, PROVIDER_META } from '@/services/aiShared'
@@ -75,6 +76,7 @@ function PhotoshootPage() {
   const model = activeProvider === 'comfyui'
     ? comfyuiParams.workflowPreset === 'custom' ? t('自定义工作流 (已导入 JSON)') : t(COMFYUI_WORKFLOW_TEMPLATES[comfyuiParams.workflowPreset].label)
     : providers[activeProvider].model
+  const loraCount = activeProvider === 'comfyui' ? activeLoras(lorasFor(comfyuiParams.workflowJson, comfyuiParams.loras)).length : 0
   const burst = { set, shots, blockers, start: startBurst, checking }
 
   return (
@@ -93,7 +95,7 @@ function PhotoshootPage() {
           <div ref={gallery} className="scroll-mt-16 empty:hidden">
             {set && <ShotGallery set={set} shots={shots} canShoot={canShoot} start={start} follow={follow} />}
           </div>
-          <ModelSettings title={t('模型与参数')} fold={{ ...modelFold, summary: `${t(PROVIDER_META[activeProvider].name)} · ${model}` }} prompt={groupTemplate(recipe, apiConfig, set)} showAdvanced={showAdvanced} onAdvancedChange={setShowAdvanced} onPreview={zoom.open} onUploadingChange={setUploading} />
+          <ModelSettings title={t('模型与参数')} fold={{ ...modelFold, summary: `${t(PROVIDER_META[activeProvider].name)} · ${model}${loraCount ? ` · LoRA × ${loraCount}` : ''}` }} prompt={groupTemplate(recipe, apiConfig, set)} showAdvanced={showAdvanced} onAdvancedChange={setShowAdvanced} onPreview={zoom.open} onUploadingChange={setUploading} />
           <PromptPanel set={set} />
         </div>
       </div>
