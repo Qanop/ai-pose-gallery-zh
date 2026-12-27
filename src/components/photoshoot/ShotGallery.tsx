@@ -7,7 +7,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { characterName, costumeName, getLang, poseName, t } from '@/i18n'
 import { toast } from '@/lib/notifications'
 import { earlierShot, markSeen, type PoseSet, type Shot, toggleFavorite } from '@/lib/photoshoot'
-import { poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
+import { poseImagePath, poseThumbPath, referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
 import { deleteShots, downloadShots, updatePhotoshoot, useShotImage } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
@@ -136,6 +136,7 @@ export function ShotGallery({ set, shots, canShoot, start, follow }: Props) {
         {viewing >= 0 && !fixing && (
           <ShotViewer
             shot={sorted[viewing]}
+            pose={set.poses.find((pose) => pose.id === sorted[viewing].poseId)}
             earlier={earlierShot(shots, sorted[viewing])}
             title={`${nameOf(sorted[viewing])} (${viewing + 1}/${sorted.length})`}
             onStep={sorted.length > 1 ? step : undefined}
@@ -218,7 +219,7 @@ function ShotCard({ shot, name, onZoom, onFix, picked, onPick }: { shot: Shot; n
 }
 
 /** Large view of one shot. Fix replaces it for a moment; closing Fix comes back here. */
-function ShotViewer({ shot, earlier, title, onStep, onFix, onClose }: { shot: Shot; earlier?: Shot; title: string; onStep?: (by: number) => void; onFix?: () => void; onClose: () => void }) {
+function ShotViewer({ shot, pose, earlier, title, onStep, onFix, onClose }: { shot: Shot; /** Missing when it was taken out of the group. */ pose?: PoseItem; earlier?: Shot; title: string; onStep?: (by: number) => void; onFix?: () => void; onClose: () => void }) {
   const { url } = useShotImage(shot.id)
   const [comparing, setComparing] = useState(false)
   const both = comparing && earlier !== undefined
@@ -231,6 +232,12 @@ function ShotViewer({ shot, earlier, title, onStep, onFix, onClose }: { shot: Sh
       onOpenChange={(open) => !open && onClose()}
       onPrevious={onStep && (() => onStep(-1))}
       onNext={onStep && (() => onStep(1))}
+      side={pose && (
+        <figure className="overflow-hidden rounded-xl bg-white shadow ring-1 ring-border">
+          <img src={referenceImageUrl(poseImagePath(pose))} alt={t('目标姿势')} className="aspect-3/4 w-full object-contain" />
+          <figcaption className="hidden bg-muted px-2 py-1 text-center text-xs font-medium text-foreground sm:block">{t('目标姿势')}</figcaption>
+        </figure>
+      )}
       contentWidth={both ? 1840 : undefined}
       contentHeight={both ? 1300 : undefined}
       actions={(

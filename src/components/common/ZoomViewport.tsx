@@ -12,6 +12,8 @@ export interface ZoomViewportProps {
   contentHeight?: number
   resetKey?: string | number
   className?: string
+  /** Small picture that stays in the corner of the frame while the image zooms. */
+  corner?: ReactNode
 }
 
 /** Zoom is relative to fit, so 100% always shows the complete image. */
@@ -19,7 +21,7 @@ export function ZoomViewport(props: ZoomViewportProps) {
   return <ZoomSurface key={`${props.imageUrl}|${props.resetKey}|${props.contentWidth}|${props.contentHeight}`} {...props} />
 }
 
-function ZoomSurface({ imageUrl, alt: altProp, children, contentWidth = 1000, contentHeight = 1400, className }: ZoomViewportProps) {
+function ZoomSurface({ imageUrl, alt: altProp, children, contentWidth = 1000, contentHeight = 1400, className, corner }: ZoomViewportProps) {
   const alt = altProp ?? t('图片预览')
   const viewport = useRef<HTMLDivElement>(null)
   const [size, setSize] = useState({ width: 1, height: 1 })
@@ -112,6 +114,7 @@ function ZoomSurface({ imageUrl, alt: altProp, children, contentWidth = 1000, co
       <div className="pointer-events-none absolute top-1/2 left-1/2 origin-center select-none" style={{ width: natural.width, height: natural.height, transform: `translate(-50%, -50%) translate(${view.x}px, ${view.y}px) scale(${fit * view.zoom})` }}>
         {children ?? (imageUrl && !imageFailed && <img src={imageUrl} alt={alt} draggable={false} className="h-full w-full object-contain" onError={() => setImageFailed(true)} onLoad={(e) => { setNatural({ width: e.currentTarget.naturalWidth, height: e.currentTarget.naturalHeight }); reset() }} />)}
       </div>
+      {corner && <div className="pointer-events-none absolute top-2 left-2">{corner}</div>}
       {!children && imageFailed && <div className="absolute inset-0 flex flex-col items-center justify-center gap-3 bg-background/90 p-4 text-center" onPointerDown={(e) => e.stopPropagation()}>
         <p role="status" className="text-sm text-muted-foreground">{t('图片加载失败，请检查网络后重试。')}</p>
         <Button type="button" variant="outline" className="min-h-11" onClick={() => { setImageFailed(false); viewport.current?.focus() }}>{t('重新加载图片')}</Button>

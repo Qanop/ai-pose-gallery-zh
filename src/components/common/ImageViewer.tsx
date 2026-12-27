@@ -13,12 +13,14 @@ interface ImageViewerProps extends ZoomViewportProps {
   children?: ReactNode
   /** Extra buttons in the title bar. */
   actions?: ReactNode
+  /** Small picture to compare with: a column beside the image, on phones in its corner. */
+  side?: ReactNode
   /** Set these to move through several images with the arrow buttons or the arrow keys. */
   onPrevious?: () => void
   onNext?: () => void
 }
 
-export function ImageViewer({ open, onOpenChange, title, subtitle, actions, onPrevious, onNext, ...viewportProps }: ImageViewerProps) {
+export function ImageViewer({ open, onOpenChange, title, subtitle, actions, side, onPrevious, onNext, ...viewportProps }: ImageViewerProps) {
   title ??= t('图片大图预览')
   const returnFocus = useRef<HTMLElement | null>(null)
   return <DialogPrimitive.Root open={open} onOpenChange={onOpenChange}>
@@ -46,10 +48,13 @@ export function ImageViewer({ open, onOpenChange, title, subtitle, actions, onPr
           </div>
           <DialogPrimitive.Close asChild><Button variant="ghost" className="min-h-11 min-w-11 self-start" aria-label={t('关闭图片预览')}><XIcon className="size-4" /></Button></DialogPrimitive.Close>
         </div>
-        <div className="relative flex min-h-0 flex-1">
-          <ZoomViewport {...viewportProps} className="min-h-0 flex-1" />
-          {onPrevious && <Button type="button" variant="secondary" size="icon" aria-label={t('上一张图片')} onClick={onPrevious} className="absolute top-1/2 left-2 size-11 -translate-y-1/2 rounded-full shadow-lg"><ChevronLeftIcon className="size-5" /></Button>}
-          {onNext && <Button type="button" variant="secondary" size="icon" aria-label={t('下一张图片')} onClick={onNext} className="absolute top-1/2 right-2 size-11 -translate-y-1/2 rounded-full shadow-lg"><ChevronRightIcon className="size-5" /></Button>}
+        <div className="flex min-h-0 flex-1 gap-3">
+          {side && <div className="hidden w-40 shrink-0 overflow-y-auto sm:block lg:w-56">{side}</div>}
+          <div className="relative flex min-h-0 min-w-0 flex-1">
+            <ZoomViewport {...viewportProps} className="min-h-0 flex-1" corner={side && <div className="w-16 sm:hidden">{side}</div>} />
+            {onPrevious && <Button type="button" variant="secondary" size="icon" aria-label={t('上一张图片')} onClick={onPrevious} className="absolute top-1/2 left-2 size-11 -translate-y-1/2 rounded-full shadow-lg"><ChevronLeftIcon className="size-5" /></Button>}
+            {onNext && <Button type="button" variant="secondary" size="icon" aria-label={t('下一张图片')} onClick={onNext} className="absolute top-1/2 right-2 size-11 -translate-y-1/2 rounded-full shadow-lg"><ChevronRightIcon className="size-5" /></Button>}
+          </div>
         </div>
       </DialogPrimitive.Content>
     </DialogPrimitive.Portal>
