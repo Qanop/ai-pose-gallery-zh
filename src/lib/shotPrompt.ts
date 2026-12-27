@@ -3,7 +3,7 @@ import { englishPoseName, englishTerm } from '@/i18n'
 import { framedText, type Framing, shotAs, withoutShoes } from '@/lib/framing'
 import { workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import { outfitWords } from '@/lib/outfitWords'
-import { bodyWords, headSide } from '@/lib/poseWords'
+import { bodyWords, headSide, seenFromSide } from '@/lib/poseWords'
 import { buildRecipePrompt, effectiveRecipe, PHOTO_STYLES } from '@/services/aiShared'
 import type { ApiConfig, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -176,7 +176,7 @@ export function poseText(pose: PoseItem, family: PromptFamily = 'default'): stri
   }
   if (family === 'default') return [pose.姿势名称, pose.角度].filter(Boolean).join('，')
   const body = bodyWords(pose.id)
-  return [...(body ? [body] : [BODY_POSITIONS[pose.分类], englishPoseName(pose)]), pose.角度 && viewWords(pose.角度)].filter(Boolean).join(', ')
+  return [...(body ? [body] : [BODY_POSITIONS[pose.分类], englishPoseName(pose)]), seenFromSide(pose.id) ? 'side view' : pose.角度 && viewWords(pose.角度)].filter(Boolean).join(', ')
 }
 
 /** A line whose slot stays empty is left out, so nothing in the prompt points at missing information. */

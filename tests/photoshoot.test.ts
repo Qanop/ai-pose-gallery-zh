@@ -453,6 +453,7 @@ test('library poses say what the body does and on which side the head is', () =>
   const words = (id: string, framing?: PoseItem['framing']) => groupShotPrompt(recipe, flux, group().sets[0], { ...library.find((item) => item.id === id)!, framing }).split('\n')[1]
   assert.match(words('full_single_P050_front'), /lying on one side on the floor.* view\. The head is on the right side of the picture, the feet are on the left side\. Same pose/)
   assert.match(words('full_single_P050_side'), /The head is on the left side/)
+  assert.match(words('full_sexy_P074_front'), /, side view\. Same pose/, 'the drawing shows the side')
   assert.match(words('full_sexy_P072_low'), /belly faces up, both hands and both feet stand on the floor/)
   assert.doesNotMatch(words('full_single_P001_front'), /The head is on/)
   assert.doesNotMatch(words('full_single_P050_front', 'waist'), /The head is on/, 'a closer shot shows no feet')

@@ -122,7 +122,7 @@ const HEAD_LEFT = new RegExp(`^full_(?:single_(?:${[
   'P054_', 'P056_side', 'P057_(?:front|low|side|diag)', 'P058_side', 'P059_(?:side|diag)', 'P072_side', 'P079_side',
 ].join('|')})|sexy_(?:${[
   'P020_diag', 'P022_side', 'P023_side', 'P025_side', 'P040_side', 'P046_', 'P047_side', 'P048_diag', 'P049_', 'P050_', 'P051_', 'P054_(?:side|diag)', 'P056_', 'P057_',
-  'P058_', 'P059_', 'P060_(?:side|diag)', 'P063_(?:front|side|diag)', 'P064_', 'P066_', 'P072_', 'P079_low', 'P080_side',
+  'P058_', 'P059_', 'P060_(?:side|diag)', 'P063_(?:front|side|diag)', 'P064_', 'P066_', 'P072_', 'P062_front', 'P079_(?:front|low)', 'P080_side',
 ].join('|')}))`)
 
 /** A sentence without its full stop, to go into the pose slot. */
@@ -130,3 +130,7 @@ export function headSide(id: string): string {
   if (HEAD_RIGHT.test(id)) return 'The head is on the right side of the picture, the feet are on the left side'
   return HEAD_LEFT.test(id) ? 'The head is on the left side of the picture, the feet are on the right side' : ''
 }
+
+/** These drawings are called front views, but show the body from the side; with the wrong word the person turns to the camera. */
+const FRONT_IS_SIDE = /^full_sexy_P0(?:38|40|41|49|51|54|62|67|68|69|72|73|74|77|79)_front$/
+export const seenFromSide = (id: string) => FRONT_IS_SIDE.test(id)
