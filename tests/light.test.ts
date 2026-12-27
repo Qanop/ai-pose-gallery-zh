@@ -5,6 +5,8 @@ import { fitLight } from '../src/lib/lightFit'
 import { DEFAULT_LIGHT, faceBox, faceStops, isBounced, lightDifferences, lightGuide, lightPattern, type LightReading, lightWords, mainSide, readAnswers, SOURCES } from '../src/lib/lightSetup'
 import { applyEdit, type Edit, measureLook, NO_EDIT, scaleEdit, suggestEdit } from '../src/lib/photoLook'
 import { lightPlan, powerText } from '../src/lib/lightPlan'
+import { lightScene, measure } from '../src/lib/lightScene'
+import { brightness, hitAt, lamps, orbit, project, throughCamera } from '../src/lib/stageView'
 import { lightOptions } from '../src/components/light/lightOptions'
 import { lightBall } from '../src/lib/lightBall'
 import { LIGHT_PRESETS, lightPresets } from '../src/lib/lightPresets'
@@ -203,4 +205,49 @@ test('lights for the burst: ready-made, own, and one whose setup was deleted', (
   assert.ok(list.every(({ name, effect }) => name && effect))
   assert.equal(list.at(-1)!.url, undefined)
   assert.equal(lightOptions([own], { id: 'a', name: '', reading: DEFAULT_LIGHT }).length, LIGHT_PRESETS.length + 1)
+})
+
+const preset = (id: string) => lightPresets().find((item) => item.id === `preset-${id}`)!.reading
+const placed = (id: string, gear: 'window' | 'lamp' = 'lamp') => Object.fromEntries(lightScene(preset(id), gear).items.map((item) => [item.id, { ...item, ...measure(item) }]))
+
+test('the 3D set puts every lamp where the written settings say', () => {
+  const { main, fill, camera } = placed('rembrandt')
+  assert.deepEqual([main.side, main.tilt, main.away, main.height], [55, 40, 1.5, 2.9])
+  assert.ok(main.at[0] > 0 && main.at[2] > 0, 'right of the picture and on the side of the camera')
+  assert.equal(fill.kind, 'flag', 'deep shadow needs black, not a reflector')
+  assert.deepEqual([camera.side, camera.away], [0, 2])
+  assert.equal(lightPlan(preset('rembrandt'))[0].height, '比眼睛高约 130 厘米，向下倾斜')
+
+  assert.equal(placed('beauty').main.boom, true, 'a stand in front of the camera would be in the picture')
+  assert.deepEqual(['main-left', 'main-right'].map((id) => placed('even')[id].side), [-45, 45])
+  assert.deepEqual(['rim-left', 'rim-right'].map((id) => placed('rim')[id].side), [-145, 145])
+  assert.equal(placed('flash').main.kind, 'flash')
+  assert.deepEqual([placed('sun', 'window').main.kind, placed('sun').main.kind, placed('window', 'window').main.kind], ['sun', 'head', 'window'])
+  assert.ok(placed('sun').fill.tilt < 0, 'the board shines up at the face')
+  for (const { reading } of lightPresets()) for (const gear of ['window', 'lamp'] as const) {
+    const { items, wall } = lightScene(reading, gear)
+    for (const { at, id } of items) assert.ok(-at[2] < wall && at[1] > 0, `${id} is in front of the wall`)
+  }
+  const full = lightScene(preset('window'), 'lamp', 'full').items.find(({ id }) => id === 'camera')!
+  assert.deepEqual([measure(full).away, measure(full).height], [4, 1])
+})
+
+test('the 3D set is in the picture from every side and shows left and right as the photo does', () => {
+  for (const { reading } of lightPresets()) for (const turn of [0, 70, 180, 250]) for (const tilt of [3, 20, 90]) {
+    const stage = lightScene(reading, 'lamp'), eye = orbit(stage, { turn, tilt, zoom: 1 }, 600, 450)
+    for (const { at, id } of stage.items) {
+      const spot = project(eye, at)
+      assert.ok(spot && spot.x > 0 && spot.x < 600 && spot.y > 0 && spot.y < 450, `${id} at ${turn}/${tilt}`)
+    }
+  }
+  const stage = lightScene(preset('rembrandt'), 'lamp')
+  const at = (eye: ReturnType<typeof orbit>, point: [number, number, number]) => project(eye, point)!
+  const above = orbit(stage, { turn: 0, tilt: 90, zoom: 1 }, 600, 450), photo = throughCamera(stage, 600, 450)
+  assert.ok(at(above, [1, 1, 0]).x > at(above, [-1, 1, 0]).x && at(above, [0, 1, 1]).y > at(above, [0, 1, -1]).y, 'the camera is at the bottom')
+  assert.ok(at(photo, [0.3, 1.5, 0]).x > 300 && at(photo, [0, 1.7, 0]).y < at(photo, [0, 1, 0]).y)
+
+  const lit = lamps(stage, 3.5)
+  assert.ok(brightness([0, 1.6, 0], [1, 0, 0], lit) > 3 * brightness([0, 1.6, 0], [-1, 0, 0], lit), 'the right side of the face is bright')
+  const hits = [{ id: 'back', points: [[0, 0], [10, 0], [10, 10], [0, 10]] }, { id: 'front', points: [[5, 5], [15, 5], [15, 15], [5, 15]] }].map(({ id, points }) => ({ id, points: points.map(([x, y]) => ({ x, y, far: 1 })) }))
+  assert.deepEqual([hitAt(hits, 7, 7), hitAt(hits, 2, 2), hitAt(hits, 20, 20), hitAt(hits, 20, 15, 10)], ['front', 'back', undefined, 'front'])
 })

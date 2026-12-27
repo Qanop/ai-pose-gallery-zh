@@ -6,9 +6,9 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { LightBall } from './LightBall'
-import { LightDiagram } from './LightDiagram'
 import type { LightOption } from './lightOptions'
 import { LightPlan } from './LightPlan'
+import { LightStage } from './LightStage'
 
 interface Props {
   lights: LightOption[]
@@ -74,7 +74,7 @@ export function LightCompare({ lights, used, first, onUse, onClose }: Props) {
         <div>
           <Button variant="outline" size="sm" aria-expanded={plan} onClick={() => setPlan(!plan)}><LightbulbIcon />{plan ? t('收起布置方法') : t('怎样布置：{name}', { name: shown[side].name })}</Button>
         </div>
-        {plan && <div className="grid gap-4"><LightDiagram light={shown[side].reading} /><LightPlan light={shown[side].reading} /></div>}
+        {plan && <div className="grid gap-4"><LightStage key={shown[side].id} light={shown[side].reading} /><LightPlan light={shown[side].reading} /></div>}
       </DialogContent>
     </Dialog>
   )

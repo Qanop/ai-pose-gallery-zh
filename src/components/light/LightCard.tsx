@@ -7,15 +7,15 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { t } from '@/i18n'
-import { DEFAULT_LIGHT, type Gear, lightPattern, type LightReading, type LightSetup, mainSide, patternText, SOURCES, sourceText } from '@/lib/lightSetup'
+import { DEFAULT_LIGHT, type Gear, lightPattern, type LightReading, type LightSetup, patternText, SOURCES, sourceText } from '@/lib/lightSetup'
 import { activeSet, groupLight } from '@/lib/photoshoot'
 import { cn } from '@/lib/utils'
 import { lightKey, patchLightSetup, readLightOf, updateLightSetups } from '@/store/lightStore'
 import { setGroupLight, usePhotoshoot } from '@/store/photoshootStore'
 import { useSpaceWork } from '@/store/spaceWork'
 import type { ApiConfig } from '@/types/gallery'
-import { LightDiagram } from './LightDiagram'
 import { LightGuide } from './LightGuide'
+import { LightStage } from './LightStage'
 import { PhotoFix } from './PhotoFix'
 import { PicturePicker } from './PicturePicker'
 
@@ -104,7 +104,7 @@ export function LightCard({ setup, config, canRead, gear, onZoom }: Props) {
               )}
               {!light.measured && <p className="text-xs text-muted-foreground">{t('脸部不清楚或看不到，光的方向为估计值。请对照照片检查。')}</p>}
             </div>
-            <LightDiagram key={mainSide(light)} light={light} />
+            <LightStage light={light} gear={gear} />
           </div>
         ) : (
           <div className="flex min-h-40 flex-col items-center justify-center gap-3 rounded-xl bg-muted px-4 py-6 text-center text-sm text-muted-foreground">

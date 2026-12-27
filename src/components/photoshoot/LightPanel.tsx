@@ -1,11 +1,12 @@
 import { Link } from '@tanstack/react-router'
-import { CheckIcon, Columns2Icon, Maximize2Icon, SunIcon, SunMediumIcon } from 'lucide-react'
+import { BoxIcon, CheckIcon, Columns2Icon, Maximize2Icon, SunIcon, SunMediumIcon } from 'lucide-react'
 import { useState } from 'react'
 import { Section } from '@/components/common/FormSection'
 import { PickTile } from '@/components/common/PickTile'
 import { LightBall } from '@/components/light/LightBall'
 import { LightCompare } from '@/components/light/LightCompare'
 import { type LightOption, lightOptions } from '@/components/light/lightOptions'
+import { LightStage } from '@/components/light/LightStage'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { patchSet, type PoseSet } from '@/lib/photoshoot'
@@ -17,6 +18,7 @@ import { updatePhotoshoot } from '@/store/photoshootStore'
 export function LightPanel({ set }: { set: PoseSet }) {
   const { state: setups } = useLightSetups()
   const [compared, setCompared] = useState<string | null>(null)
+  const [built, setBuilt] = useState(false)
   const chosen = set.light?.id
   const lights = lightOptions(setups, set.light)
   const choose = (light?: LightOption) => void updatePhotoshoot((state) => patchSet(state, set.id, { light: light && { id: light.id, name: light.name, reading: light.reading } }))
@@ -40,6 +42,7 @@ export function LightPanel({ set }: { set: PoseSet }) {
     </div>
   )
   const own = lights.filter((light) => light.own)
+  const current = lights.find((light) => light.id === chosen)
   return (
     <Section
       id="shoot-light"
@@ -55,6 +58,12 @@ export function LightPanel({ set }: { set: PoseSet }) {
       </button>
       {tiles(lights.filter((light) => !light.own))}
       {own.length > 0 && <><h3 className="text-sm font-medium">{t('来自我的照片')}</h3>{tiles(own)}</>}
+      {current && (
+        <div className="grid min-w-0 gap-3">
+          <div><Button size="sm" variant="outline" aria-expanded={built} onClick={() => setBuilt(!built)}><BoxIcon />{built ? t('收起立体布光图') : t('立体查看灯与器材：{name}', { name: current.name })}</Button></div>
+          {built && <LightStage key={current.id} light={current.reading} surface="bg-background" />}
+        </div>
+      )}
       {compared && <LightCompare lights={lights} used={chosen} first={compared} onUse={choose} onClose={() => setCompared(null)} />}
     </Section>
   )
