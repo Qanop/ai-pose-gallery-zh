@@ -59,6 +59,12 @@
 2. 在合成台或写真连拍的「模型与参数」里点 LoRA 旁的刷新，再从列表添加。
 3. 调整强度：从 1 开始，画面变脏或姿势走样时降到 0.6-0.8。
 
+Windows 上的 ComfyUI Desktop 可用 `scripts/windows/download-lora.ps1` 完成第 1 步：从 Hugging Face 下载到上述目录并校验，中断后重新运行即可续传。下载前会读取文件开头的层列表，不是 FLUX.2 klein 4B 的 LoRA 会先询问。把脚本复制到那台电脑后运行：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\download-lora.ps1 https://huggingface.co/<作者>/<名称>
+```
+
 - 只有为同一个模型训练的 LoRA 才有效果：FLUX.2 klein 4B 用不了 9B、FLUX.1 或 SDXL 的 LoRA。ComfyUI 遇到不匹配的文件通常不报错，图片只是没有变化（未在本项目实测）。因此选择按模型文件分别保存，换工作流模板时不会带错。
 - 训练工具若在文件里写了适用模型与触发词，添加时会显示并自动填入；触发词放在提示词最前面。
 - 提交前在模型加载节点（`UNETLoader`、`UnetLoaderGGUF`、`CheckpointLoaderSimple`）之后接入 `LoraLoaderModelOnly`，所有采样步骤（包括第一步与特写放大）都使用它。「导出 .json」包含所选 LoRA。
