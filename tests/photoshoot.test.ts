@@ -1,9 +1,10 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt, ownPrompt,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -22,12 +23,14 @@ import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVers
 import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
 import { DEFAULT_LIGHT } from '../src/lib/lightSetup'
 import { zipFiles } from '../src/lib/zip'
-import { poseText, promptSteps, shotPromptTemplate } from '../src/lib/shotPrompt'
+import { setKnownOutfits } from '../src/lib/outfitWords'
+import { bodyWords, headSide } from '../src/lib/poseWords'
+import { poseText, shotPromptTemplate } from '../src/lib/shotPrompt'
 import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
 import { installedComfyPreset } from '../src/services/aiGenerator'
 import { COMFYUI_WORKFLOW_TEMPLATES, comfyPresetParams, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '../src/services/aiShared'
 import { DEFAULT_API_CONFIG } from '../src/store/studioConfig'
-import type { ApiConfig, PortraitItem, PoseItem, RecipeState } from '../src/types/gallery'
+import type { ApiConfig, CostumeItem, PortraitItem, PoseItem, RecipeState } from '../src/types/gallery'
 
 const pose = (id: string): PoseItem => ({ id, 体系: '全身单人・标准系', 姿势编号: 'P1', 分类: '站姿', 姿势名称: `姿势${id}`, 角度: '正面', 缩略图: `thumbs/${id}.jpg`, 原图: `img/${id}.png`, 检索: '' })
 const portrait = { id: 'm', 发型名称: '短发', 标题: '短发', 发长: '短发', 原图: 'img/portrait/m.webp', 缩略图: 'thumbs/portrait/m.webp' } as PortraitItem
@@ -233,7 +236,7 @@ const referenceOrder = (workflow: any, guider: string) => {
   return order
 }
 
-test('a FLUX.2 shot poses the person first, dresses them after that and keeps changed parameters', () => {
+test('a FLUX.2 shot makes pose, person and outfit at once, pose first, and keeps changed parameters', () => {
   const costume = { id: 'c', 服装名称: '酒红色女衫', 预览图: 'img/c.webp', 缩略图: '', 标签: [] } as unknown as RecipeState['costume']
   const base = comfyConfig('flux2klein_3img')
   const config = { ...base, comfyuiParams: { ...base.comfyuiParams, parameterOverrides: { workflowId: workflowIdentity(base.comfyuiParams.workflowJson), values: { '44': { steps: 6 } } } } }
@@ -242,25 +245,25 @@ test('a FLUX.2 shot poses the person first, dresses them after that and keeps ch
   const job = shotJob({ ...recipe, costume }, config, set, seated)
   const params = job.config.comfyuiParams
   const workflow = JSON.parse(params.workflowJson)
-  // Pass 1 never sees the outfit, pass 2 changes the result of pass 1.
-  assert.deepEqual(referenceOrder(workflow, '42'), ['32', '12'])
-  assert.deepEqual(referenceOrder(workflow, '64'), ['61', '22'])
-  assert.deepEqual(workflow['61'].inputs.pixels, ['48', 0])
-  assert.deepEqual(workflow['49'].inputs.images, ['67', 0])
+  assert.deepEqual(referenceOrder(workflow, '42'), ['32', '12', '22'])
+  // The first of the steps does not see the upright clothes, the others carry on from it without new noise.
+  assert.deepEqual(referenceOrder(workflow, '96'), ['32', '12'])
+  assert.deepEqual([workflow['98'].inputs.sigmas, workflow['98'].inputs.guider], [['97', 0], ['96', 0]])
+  assert.deepEqual([workflow['47'].inputs.sigmas, workflow['47'].inputs.guider, workflow['47'].inputs.latent_image], [['97', 1], ['42', 0], ['98', 0]])
+  assert.equal(workflow[workflow['47'].inputs.noise[0]].class_type, 'DisableNoise')
+  assert.equal(workflow[workflow['98'].inputs.noise[0]].class_type, 'RandomNoise')
   for (const node of Object.values<any>(workflow)) for (const value of Object.values(node.inputs)) if (Array.isArray(value)) assert.ok(workflow[value[0]], `missing node ${value[0]}`)
   assert.equal(params.parameterOverrides?.workflowId, workflowIdentity(params.workflowJson))
-  assert.match(job.prompt, /The pose: sitting cross-legged\./)
-  assert.doesNotMatch(job.prompt, /酒红色女衫|---/)
-  assert.match(workflow['60'].inputs.text, /outfit of image 2 \(酒红色女衫\)/)
-  assert.match(workflow['60'].inputs.text, /The pose stays: /)
-  // The shot keeps both steps for Fix; the mapped prompt node stays the only one the studio fills in.
-  assert.equal(job.target.kind === 'shot' && job.target.prompt, `${job.prompt}\n---\n${workflow['60'].inputs.text}`)
-
-  const fast = shotJob({ ...recipe, costume }, config, { ...set, steps: 1 }, seated)
-  assert.deepEqual(referenceOrder(JSON.parse(fast.config.comfyuiParams.workflowJson), '42'), ['32', '12', '22'])
-  assert.match(fast.prompt, /outfit of image 3 \(酒红色女衫\)/)
-  // Without an outfit image there is nothing to put on.
-  assert.doesNotMatch(shotJob(recipe, config, set, seated).prompt, /---/)
+  assert.match(job.prompt, /Pose: sitting cross-legged\./)
+  assert.match(job.prompt, /outfit of image 3: every garment and the shoes/)
+  // What a prompt names appears in the picture: clothes that are not in the outfit must not be in it.
+  assert.match(job.prompt, /Skin has the same natural tone as the face, wherever the outfit leaves it bare in image 3\./)
+  assert.doesNotMatch(job.prompt, /\b(coats?|skirts?|socks?|leggings|sleeves?|chair|box)\b|gray (top|clothes|sleeveless)|---/i)
+  // Only the face comes from the portrait, unless it also shows the clothes.
+  const portraitSize = (item: typeof job) => JSON.parse(item.config.comfyuiParams.workflowJson)['11'].inputs.megapixels
+  assert.deepEqual([portraitSize(job), portraitSize(shotJob(recipe, config, set, seated)) > 0.25], [0.25, true])
+  // Without an outfit picture there is nothing to hold back.
+  assert.equal(JSON.parse(shotJob(recipe, config, set, seated).config.comfyuiParams.workflowJson)['98'], undefined)
   // The saved settings and the other services keep their order.
   assert.equal(config.comfyuiParams.workflowJson, base.comfyuiParams.workflowJson)
   assert.match(shotJob(recipe, withKey('gemini'), set, seated).prompt, /按照图2中人体模型.*（sitting cross-legged）/)
@@ -429,29 +432,60 @@ test('without a scene a group keeps the plain studio and the same workflow', () 
   assert.equal(job.target.kind === 'shot' && job.target.place, undefined)
 })
 
-test('a scene picture is the third image of the pose step and stays during the outfit step', () => {
+test('the prompt describes the outfit by its picture, not by its short library name', () => {
+  const flux = comfyConfig('flux2klein_3img')
+  const costume = { id: 'c', 服装名称: '蓝色吊带衫・白色运动鞋', 预览图: 'img/c.webp', 缩略图: '', 标签: [], 关键词: '' } as unknown as CostumeItem
+  const prompt = (item: CostumeItem) => shotJob({ ...recipe, costume: item }, flux, group().sets[0], pose('a')).prompt
+  try {
+    assert.match(prompt(costume), /image 3 \(白色运动鞋\)/, 'only the shoes of the name')
+    setKnownOutfits({ c: 'white lace camisole, white sneakers', 'c:back': 'plain white back' })
+    assert.match(prompt(costume), /image 3 \(white lace camisole, white sneakers\)/)
+    assert.match(prompt({ ...costume, selectedView: 'back' }), /\(plain white back\)/)
+    assert.match(prompt(customOutfit('o', 'Coat', 'data:,O', 'long red coat')), /\(long red coat\)/)
+    setKnownOutfits({ o: 'blue coat' })
+    assert.match(prompt(customOutfit('o', 'Coat', 'data:,O', 'long red coat')), /\(blue coat\)/, 'a corrected text wins')
+  } finally { setKnownOutfits({}) }
+})
+
+test('library poses say what the body does and on which side the head is', () => {
+  const library = JSON.parse(readFileSync(new URL('../data/pose-zh.json', import.meta.url), 'utf8')) as PoseItem[]
+  const flux = comfyConfig('flux2klein_3img')
+  const words = (id: string, framing?: PoseItem['framing']) => groupShotPrompt(recipe, flux, group().sets[0], { ...library.find((item) => item.id === id)!, framing }).split('\n')[1]
+  assert.match(words('full_single_P050_front'), /lying on one side on the floor.* view\. The head is on the right side of the picture, the feet are on the left side\. Same pose/)
+  assert.match(words('full_single_P050_side'), /The head is on the left side/)
+  assert.match(words('full_sexy_P072_low'), /belly faces up, both hands and both feet stand on the floor/)
+  assert.doesNotMatch(words('full_single_P001_front'), /The head is on/)
+  assert.doesNotMatch(words('full_single_P050_front', 'waist'), /The head is on/, 'a closer shot shows no feet')
+  // Every single pose that is not a plain standing one of the standard group has words of its own.
+  for (const item of library) if (item.id.startsWith('full_single_') && item.分类 !== '站姿') assert.ok(bodyWords(item.id), item.id)
+  assert.equal(headSide('my-own-photo') + (bodyWords('my-own-photo') ?? ''), '')
+})
+
+test('a prompt with the removed step that put gray clothes on first is not used any more', () => {
+  const flux = comfyConfig('flux2klein_3img')
+  const old = 'One photo of {pose}.\nplain gray sports top\n---\nChange only the clothes.'
+  const plain = group().sets[0], set = { ...plain, prompts: { flux: old } }
+  const automatic = groupShotPrompt(recipe, flux, plain, plain.poses[0])
+  assert.equal(ownPrompt(set, 'flux'), undefined)
+  assert.equal(ownPrompt({ ...plain, prompts: { flux: 'Mine {pose}' } }, 'flux'), 'Mine {pose}')
+  assert.equal(shotJob(recipe, flux, set, plain.poses[0]).prompt, automatic)
+  assert.equal(shotJob(recipe, flux, plain, plain.poses[0], old).prompt, automatic, 'a prompt from an old shot')
+  const shot = { id: 's', setId: set.id, poseId: 'a', poseName: '', createdAt: 1, provider: 'comfyui' as const, model: '', prompt: old, family: 'flux' as const }
+  assert.deepEqual([promptStillFits(shot, flux, set), promptStillFits({ ...shot, prompt: automatic }, flux, set)], [false, true])
+})
+
+test('the scene picture is the last image', () => {
   const set = { ...group().sets[0], sceneImage: loft, scene: 'evening' }
   const job = shotJob(dressed, fluxConfig, set, set.poses[0])
   const workflow = JSON.parse(job.config.comfyuiParams.workflowJson)
   assert.equal(workflow['70'].class_type, 'LoadImage')
   assert.equal(job.recipe.workflowImages?.['70']?.url, loft.url)
   assert.equal(job.recipe.workflowImagesIdentity, workflowIdentity(job.config.comfyuiParams.workflowJson))
-  // Follow the first pass from its guider back to the prompt: scene, person, pose.
-  const isScene = (id: string) => workflow[id].inputs.latent[0] === '702'
-  const chain = workflow['703'].inputs.conditioning[0]
-  assert.equal(workflow[chain].class_type, 'ReferenceLatent')
-  assert.equal(isScene('703'), true)
-  assert.ok(Object.values<any>(workflow).some((node) => node.class_type === 'CFGGuider' && node.inputs.positive[0] === '703'))
-  assert.match(job.prompt, /the place of image 3 surrounds the person.*\(old brick loft, evening\)/)
-  assert.doesNotMatch(job.prompt, /flat and empty|plain light gray studio/)
-  assert.ok(job.target.kind === 'shot' && job.target.prompt?.includes('The place of image 1 with its ground'))
-  assert.deepEqual(job.target.kind === 'shot' && job.target.place, { id: 'loft', name: 'Loft' })
-})
-
-test('the scene is the fourth image when pose and outfit are made in one step', () => {
-  const set = { ...group().sets[0], sceneImage: loft, steps: 1 as const }
-  assert.match(shotJob(dressed, fluxConfig, set, set.poses[0]).prompt, /the place of image 4/)
+  assert.deepEqual([referenceOrder(workflow, '42').at(-1), referenceOrder(workflow, '96')], ['702', ['32', '12', '702']])
+  assert.match(job.prompt, /the place of image 4 surrounds the person.*\(old brick loft, evening\)/)
   assert.match(shotJob(recipe, fluxConfig, set, set.poses[0]).prompt, /the place of image 3/)
+  assert.doesNotMatch(job.prompt, /flat and empty|plain light gray studio/)
+  assert.deepEqual(job.target.kind === 'shot' && job.target.place, { id: 'loft', name: 'Loft' })
 })
 
 test('an edited group prompt and a fix prompt use the scene picture too', () => {
@@ -556,11 +590,9 @@ test('library portraits are young unless the group asks for an old model; other 
   const set = group().sets[0]
   const face = (source?: 'upload') => ({ ...recipe, portrait: { ...recipe.portrait!, source } })
   const worn = { ...face(), costume: customOutfit('o', 'Coat', 'data:,O', 'coat') }
-  const [person, clothes] = promptSteps(groupShotPrompt(worn, flux, set, set.poses[0]))
-  // The second step draws the face again, so it has to know the age too.
-  for (const text of [person, clothes]) assert.match(text!, /early twenties/)
+  assert.match(groupShotPrompt(worn, flux, set, set.poses[0]), /early twenties/)
   const old = groupShotPrompt(worn, flux, { ...set, age: 'old' }, set.poses[0])
-  assert.match(old, /50 years old[\s\S]*---[\s\S]*50 years old/)
+  assert.match(old, /50 years old/)
   assert.doesNotMatch(old, /early twenties/)
   assert.match(groupShotPrompt(face(), withKey('gemini'), set, set.poses[0]), /20 岁出头的成年人/)
   assert.match(groupShotPrompt(face(), withKey('gemini'), { ...set, age: 'old' }, set.poses[0]), /50 岁左右/)
@@ -818,10 +850,10 @@ test('a light setup goes into every prompt of the group and leaves with it', () 
   assert.doesNotMatch(without, /Light:|\{light\}/)
   assert.match(without, /soft natural light/)
 
-  // An edited prompt from before gets the line in its first step, and one that names the slot loses it without a light.
+  // An edited prompt from before gets the line after the scene, and one that names the slot loses it without a light.
   const edited = (text: string) => ({ ...set, prompts: { flux: text } })
-  assert.match(groupShotPrompt(recipe, flux, edited('A {pose}\nB {scene}\nC\n---\nD'), pose('a')), /^A .*\nB plain dark gray studio background\nLight: soft daylight.*\nC\n---\nD$/)
-  assert.match(groupShotPrompt(recipe, flux, edited('A\n---\nD'), pose('a')), /^A\nLight: soft daylight.*\n---\nD$/)
+  assert.match(groupShotPrompt(recipe, flux, edited('A {pose}\nB {scene}\nC'), pose('a')), /^A .*\nB plain dark gray studio background\nLight: soft daylight.*\nC$/)
+  assert.match(groupShotPrompt(recipe, flux, edited('A'), pose('a')), /^A\nLight: soft daylight.*$/)
   assert.equal(groupShotPrompt(recipe, flux, { ...edited('A\nLight: {light}.'), light: undefined }, pose('a')), 'A')
   // The prompt of one shot already has its light.
   assert.equal(shotJob(recipe, flux, set, pose('a'), prompt).prompt.match(/Light:/g)?.length, 1)

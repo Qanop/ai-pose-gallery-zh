@@ -18,6 +18,7 @@ import { activeSet, burstBlockers, groupTemplate, markSeen } from '@/lib/photosh
 import { promptFamily } from '@/lib/shotPrompt'
 import { COMFYUI_WORKFLOW_TEMPLATES, PROVIDER_META } from '@/services/aiShared'
 import { updatePhotoshoot, usePhotoshoot } from '@/store/photoshootStore'
+import { useOutfitWords } from '@/store/outfitWordsStore'
 import { recordPrompt } from '@/store/promptVersionStore'
 import { useStudio } from '@/store/studioStore'
 
@@ -32,6 +33,7 @@ function PhotoshootPage() {
   const { start: startJobs, checking, error } = useStartJobs()
   const zoom = useImageZoom()
   const named = useEnglishNames()
+  useOutfitWords()
   const [showAdvanced, setShowAdvanced] = useState(false)
   const [uploading, setUploading] = useState<string | null>(null)
   const [follow, setFollow] = useState(0)

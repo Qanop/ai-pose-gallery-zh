@@ -4,6 +4,7 @@ import { posePresets } from '@/lib/comfyPresets'
 import { toast } from '@/lib/notifications'
 import type { GenerationJob } from '@/lib/photoshoot'
 import { COMFYUI_WORKFLOW_TEMPLATES, comfyPresetParams } from '@/services/aiShared'
+import { knowOutfit } from '@/store/outfitWordsStore'
 import { useStudio } from '@/store/studioStore'
 import type { ApiConfig } from '@/types/gallery'
 
@@ -15,7 +16,7 @@ export type StartJobs = (kind: 'shot' | 'pose', build: (config: ApiConfig) => Ge
  * one by one when the models of the default workflow are not installed.
  */
 export function useStartJobs() {
-  const { apiConfig, updateComfyUiParams, enqueueJobs } = useStudio()
+  const { recipe, apiConfig, updateComfyUiParams, enqueueJobs } = useStudio()
   const [checking, setChecking] = useState(false)
   const [error, setError] = useState('')
   const busy = useRef(false)
@@ -33,16 +34,22 @@ export function useStartJobs() {
     const params = apiConfig.comfyuiParams
     // An imported or adjusted workflow is the user's own choice; the generator checks it before it submits.
     const ownWorkflow = params.workflowPreset === 'custom' || Object.keys(params.parameterOverrides?.values ?? {}).length > 0
-    if (apiConfig.activeProvider !== 'comfyui' || (kind === 'shot' && ownWorkflow)) {
+    if (apiConfig.activeProvider !== 'comfyui') {
       enqueue(apiConfig, build(apiConfig))
       return
     }
     busy.current = true
     setChecking(true)
     try {
+      if (kind === 'shot' && ownWorkflow) {
+        await knowOutfit(apiConfig, recipe)
+        enqueue(apiConfig, build(apiConfig))
+        return
+      }
       const { installedComfyPreset } = await import('@/services/aiGenerator')
       const preset = await installedComfyPreset(apiConfig, kind === 'pose' ? posePresets(params.workflowPreset) : undefined)
       if (preset === params.workflowPreset) {
+        if (kind === 'shot') await knowOutfit(apiConfig, recipe)
         enqueue(apiConfig, build(apiConfig))
         return
       }
@@ -52,6 +59,7 @@ export function useStartJobs() {
         toast.info(t('原工作流的模型未安装，已改用：{label}', { label: t(COMFYUI_WORKFLOW_TEMPLATES[preset].label) }))
       }
       const changed = { ...apiConfig, comfyuiParams: { ...params, ...patch } }
+      if (kind === 'shot') await knowOutfit(changed, recipe)
       enqueue(changed, build(changed))
     } catch (cause) {
       const reason = (cause as { kind?: string }).kind

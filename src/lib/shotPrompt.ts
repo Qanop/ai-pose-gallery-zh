@@ -1,7 +1,9 @@
 // The prompt of a photoshoot: one editable template per group, filled in for every pose.
-import { englishCostumeName, englishPoseName, englishTerm } from '@/i18n'
+import { englishPoseName, englishTerm } from '@/i18n'
 import { framedText, type Framing, shotAs, withoutShoes } from '@/lib/framing'
 import { workflowIdentity } from '@/lib/comfyWorkflowParameters'
+import { outfitWords } from '@/lib/outfitWords'
+import { bodyWords, headSide } from '@/lib/poseWords'
 import { buildRecipePrompt, effectiveRecipe, PHOTO_STYLES } from '@/services/aiShared'
 import type { ApiConfig, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -15,16 +17,11 @@ export const LIGHT_SLOT = '{light}'
 export const promptFamily = (config: ApiConfig): PromptFamily =>
   config.activeProvider === 'comfyui' && config.comfyuiParams.workflowPreset.startsWith('flux2klein') ? 'flux' : 'default'
 
-/** Splits a FLUX.2 prompt into two steps: first the person in the pose, then the clothes. */
-export const STEP_LINE = '---'
-
-export function promptSteps(prompt: string): [string, string | undefined] {
-  const lines = prompt.split('\n')
-  const at = lines.findIndex((line) => line.trim() === STEP_LINE)
-  if (at < 0) return [prompt, undefined]
-  const [first, second] = [lines.slice(0, at), lines.slice(at + 1).filter((line) => line.trim() !== STEP_LINE)].map((part) => part.join('\n').trim())
-  return first && second ? [first, second] : [first || second, undefined]
-}
+/**
+ * Prompts from before 2026-12-26 dressed the person in plain gray clothes first and changed them in a second step, after a
+ * line with '---'. The gray stayed visible wherever the outfit was open, so these prompts are no longer used.
+ */
+export const isOldTwoStep = (prompt: string) => prompt.split('\n').some((line) => line.trim() === '---')
 
 /** FLUX.2 reads English best; Chinese names of poses and clothes make it guess. */
 const FLUX_STYLES: Record<string, string> = {
@@ -44,13 +41,15 @@ const FLUX_STYLES: Record<string, string> = {
 /** With a light of its own, the picture must not get a second one from the style. */
 const withoutLight = (style: string) => `${style.replace(/\.$/, '').split(', ').filter((part) => !/\blight(?:ing| box)?$/.test(part)).join(', ')}.`
 
-// Naming a chair or a box, even to forbid it, puts one in the picture.
-const SUPPORT_RULE = 'The body touches the floor directly, with soft contact shadows. The floor is one continuous, flat and empty surface.'
-const PLACE_RULE = 'The body touches the ground directly, with soft contact shadows. The ground is the one of the place, with the same material and structure.'
-const LEGS_RULE = 'Both legs look the same: the same legwear and the same shoe on each foot. Coats and skirts hang over the body and never wrap around one leg.'
+// Naming a thing puts it in the picture, even in a rule about it: a line about coats dressed people in a gray coat, and one
+// about boxes gave them a box. So the prompt says only what should be there.
+const SUPPORT_RULE = 'The floor is flat and empty.'
+const PLACE_RULE = 'The ground is the one of the place, with the same material and structure.'
+/** Outfit pictures show a pale mannequin where the clothes are open, and the model takes that for fabric. "Openings" in the words cut holes into trousers. */
+const skinRule = (outfit: boolean) => `Skin has the same natural tone as the face${outfit ? ', wherever the outfit leaves it bare in image 3' : ''}.`
 
-/** Two steps need an outfit image of their own; without one the clothes come from the portrait. */
-export function canSplitSteps(recipe: RecipeState, config: ApiConfig): boolean {
+/** Whether the outfit has a picture of its own; without one the clothes come from the portrait. */
+export function hasOutfitImage(recipe: RecipeState, config: ApiConfig): boolean {
   return promptFamily(config) === 'flux' && Boolean(effectiveRecipe(recipe).costume) && config.comfyuiParams.costumeNodeId !== 'none'
 }
 
@@ -65,23 +64,19 @@ export function canSetAge(recipe: RecipeState): boolean {
   return Boolean(portrait) && portrait?.source !== 'upload'
 }
 
-/** Without these words some faces come out 10 years older. FLUX.2 also adds years: 60 looks like 75, so the old model is 50. Both steps need them, because the second one draws the face again. */
-const AGE_WORDS: Record<ModelAge, { flux: string; keep: string; default: string }> = {
+/** Without these words some faces come out 10 years older. FLUX.2 also adds years: 60 looks like 75, so the old model is 50. */
+const AGE_WORDS: Record<ModelAge, { flux: string; default: string }> = {
   young: {
     flux: 'The person is a young adult in their early twenties with smooth, even skin.',
-    keep: 'The person is a young adult in their early twenties and keeps the same face and smooth skin.',
     default: '人物年龄：20 岁出头的成年人，皮肤光滑，五官与人像参考一致。',
   },
   old: {
     flux: 'The person is about 50 years old, with the same facial features as in image 2, fine lines around the eyes and mouth and a few gray strands in the hair.',
-    keep: 'The person is about 50 years old and keeps the same face, fine lines and gray strands.',
     default: '人物年龄：50 岁左右，眼角与嘴角有细纹，发间有少量灰白发丝，五官与人像参考一致。',
   },
 }
 
 interface ShotOptions {
-  /** FLUX.2 only: 2 poses the person first and dresses them after that. */
-  steps?: 1 | 2
   /** FLUX.2 only: adult proportions instead of those of the mannequin. */
   adult?: boolean
   /** A scene picture comes with the other references. */
@@ -104,18 +99,18 @@ const LIGHT_LINES: Record<PromptFamily, string> = {
 export function withLightLine(template: string, family: PromptFamily): string {
   if (template.includes(LIGHT_SLOT)) return template
   const lines = template.split('\n')
-  const scene = lines.findIndex((line) => line.includes(SCENE_SLOT)), step = lines.findIndex((line) => line.trim() === STEP_LINE)
-  lines.splice(scene >= 0 ? scene + 1 : step >= 0 ? step : lines.length, 0, LIGHT_LINES[family])
+  const scene = lines.findIndex((line) => line.includes(SCENE_SLOT))
+  lines.splice(scene >= 0 ? scene + 1 : lines.length, 0, LIGHT_LINES[family])
   return lines.join('\n')
 }
 
-function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult = true, place = false, age = 'young', framing, light = false }: ShotOptions): string {
+function fluxTemplate(recipe: RecipeState, config: ApiConfig, { adult = true, place = false, age = 'young', framing, light = false }: ShotOptions): string {
   const active = effectiveRecipe(recipe)
   const hair = active.portrait && active.portrait.source !== 'upload' && active.portrait.发型名称 !== '标准基础款' ? ` (${englishTerm(active.portrait.标题)})` : ''
   const outfit = active.costume && config.comfyuiParams.costumeNodeId !== 'none' ? active.costume : null
-  const allWords = outfit ? (outfit.source === 'upload' ? outfit.关键词 : englishCostumeName(outfit)) : ''
-  const outfitWords = framing ? withoutShoes(allWords) : allWords
-  const outfitName = outfitWords ? ` (${outfitWords})` : ''
+  const allWords = outfit ? outfitWords(outfit) : ''
+  const words = framing ? withoutShoes(allWords) : allWords
+  const outfitName = words ? ` (${words})` : ''
   const picture = pictureOf(config)
   const look = FLUX_STYLES[config.stylePreset]
   const style = look ? `Style: ${light ? withoutLight(look) : look}` : ''
@@ -124,50 +119,25 @@ function fluxTemplate(recipe: RecipeState, config: ApiConfig, { steps = 2, adult
     : `The person has the face, hairstyle${hair} and hair color of image 2.`
   const aged = canSetAge(recipe) ? AGE_WORDS[age] : undefined
   const upper = Boolean(framing) && shotAs(framing!) === 'waist'
-  const limbs = upper ? 'Exactly two arms.' : 'Exactly two arms and two legs.'
-  const body = [
-    `Turn the mannequin in image 1 into the person from image 2, as one finished ${picture}.`,
-    framing
-      ? 'Trace the pose of image 1 exactly: everything stays in the same place and keeps its size, same camera angle and framing. Everything that image 1 cuts off stays outside the picture.'
-      : 'Trace the pose of image 1 exactly: head, shoulders, elbows, hands, knees and feet stay in the same places, same camera angle and framing.',
-    `The pose: ${POSE_SLOT}.`,
+  const pose = [
+    `Pose: ${POSE_SLOT}. Same pose, camera angle and framing as image 1.${framing ? ' Everything that image 1 cuts off stays outside the picture.' : ''}`,
     upper ? '' : place ? PLACE_RULE : SUPPORT_RULE,
+  ]
+  const model = [
     person,
     aged?.flux ?? '',
-    adult && canBeAdult(config) && !active.character ? `The body is that of an adult fashion model, 170 cm tall: small head, long neck, wide shoulders${upper ? '' : ', long legs'}.` : '',
+    adult && canBeAdult(config) && !active.character ? `The body is that of an adult fashion model, 170 cm tall${upper ? '' : ', with long legs'}.` : '',
   ]
   const scene = [`Scene: ${SCENE_SLOT}. The whole series has the same place, light and colors.`, ...(light ? [LIGHT_LINES.flux] : [])].join('\n')
-  if (steps === 2 && canSplitSteps(recipe, config)) {
-    return [
-      ...body,
-      `The person wears a plain tight light gray long-sleeved top${framing ? ' and plain light gray leggings' : ', plain light gray leggings and plain white socks'}.`,
-      `${limbs} No mannequin, line art or joints in the result.`,
-      style,
-      scene,
-      'No text, logo or watermark.',
-      STEP_LINE,
-      // An outfit picture shows standing clothes. Unless this step names the pose again, a sitting person gets up.
-      'Change only the clothes of the person in image 1. The person keeps the pose of image 1.',
-      `The pose stays: ${POSE_SLOT}.`,
-      `New clothes: the outfit of image 2${outfitName}. ${framing ? 'Every garment and all accessories' : 'Every garment, the legwear, the shoes and the accessories'} are exactly as in image 2, same colors and fabrics; nothing else is added. All gray clothes${framing ? '' : ' and the socks'} are replaced.`,
-      'The clothes bend and fold with the body. Image 2 shows only the clothes, not the pose.',
-      framing ? 'The picture keeps its lower edge: what image 1 cuts off stays outside.' : LEGS_RULE,
-      framing
-        ? 'The body stays in the same place and keeps its size, same camera, framing, light and background.'
-        : `Head, face, hair, arms, hands, knees and feet stay in the same places, same camera, light and background. ${place ? 'The place of image 1 with its ground and all objects stays the same; clothes that reach the ground lie flat on it.' : 'The floor under and around the person stays flat and empty; clothes that reach the floor lie flat on it.'}`,
-      aged?.keep ?? '',
-      `One finished ${picture}. No text, logo or watermark.`,
-    ].filter(Boolean).join('\n')
-  }
   return [
-    ...body,
+    `One ${picture} of the person from image 2${outfit ? ', wearing the outfit of image 3' : ''}, in the pose of the mannequin in image 1.`,
+    ...pose,
+    ...model,
+    skinRule(Boolean(outfit)),
     outfit
-      ? `The person wears the complete outfit of image 3${outfitName}: every garment${framing ? '' : ', the shoes'} and all accessories exactly as shown, same colors, sleeve lengths and fabrics. Image 3 shows only what to wear, not how to stand; the clothes follow the pose of image 1.`
+      ? `The complete outfit of image 3${outfitName}: every garment${framing ? '' : ' and the shoes'}, same colors, cut and fabrics. Image 3 shows only the clothes, not the pose.`
       : 'The person wears the same clothes, shoes and accessories as in image 2.',
-    framing ? '' : LEGS_RULE,
-    `${limbs} No mannequin, line art or joints in the result.`,
     style,
-    'This is one picture of a series: the person, hair, makeup and outfit stay the same, only the pose and the camera angle change.',
     scene,
     'No text, logo or watermark.',
   ].filter(Boolean).join('\n')
@@ -205,7 +175,8 @@ export function poseText(pose: PoseItem, family: PromptFamily = 'default'): stri
     return [pose.姿势说明?.trim(), angle].filter(Boolean).join(family === 'flux' ? ', ' : '，')
   }
   if (family === 'default') return [pose.姿势名称, pose.角度].filter(Boolean).join('，')
-  return [BODY_POSITIONS[pose.分类], englishPoseName(pose), pose.角度 && viewWords(pose.角度)].filter(Boolean).join(', ')
+  const body = bodyWords(pose.id)
+  return [...(body ? [body] : [BODY_POSITIONS[pose.分类], englishPoseName(pose)]), pose.角度 && viewWords(pose.角度)].filter(Boolean).join(', ')
 }
 
 /** A line whose slot stays empty is left out, so nothing in the prompt points at missing information. */
@@ -244,7 +215,8 @@ export const roomText = (words: string, light = false) =>
 
 export function fillShotPrompt(template: string, pose: PoseItem, scene: string, family: PromptFamily, light = ''): string {
   const place = scene.trim() || (family === 'flux' ? 'plain light gray studio background' : '')
-  return fillSlots(template, { [POSE_SLOT]: framedText(poseText(pose, family), pose.framing, family), [SCENE_SLOT]: place, [LIGHT_SLOT]: light })
+  const side = family === 'flux' && !pose.framing ? headSide(pose.id) : ''
+  return fillSlots(template, { [POSE_SLOT]: [framedText(poseText(pose, family), pose.framing, family), side].filter(Boolean).join('. '), [SCENE_SLOT]: place, [LIGHT_SLOT]: light })
 }
 
 /** The image node of the scene; added only when a group has a scene picture. */
@@ -255,16 +227,15 @@ export const CLOSE_UP = { node: '81', width: 1536, height: 2048 } as const
 
 /**
  * FLUX.2 keeps the first image and changes it to match the others, so the pose comes first.
- * With `dressing`, the outfit is left out of the first pass and put on in a second one. With all three images in
- * one pass, the legs of the outfit picture sometimes show up as an extra leg.
+ * `outfit` tells that the clothes have a picture of their own, so the portrait does not have to show them.
  */
-export function poseFirstConfig(config: ApiConfig, dressing?: string, { characterSheet = false, scene = false, closeUp }: { characterSheet?: boolean; scene?: boolean; closeUp?: string } = {}): ApiConfig {
+export function poseFirstConfig(config: ApiConfig, { characterSheet = false, outfit = false, scene = false, closeUp }: { characterSheet?: boolean; outfit?: boolean; scene?: boolean; closeUp?: string } = {}): ApiConfig {
   if (promptFamily(config) !== 'flux') return config
   const params = config.comfyuiParams
   const workflow = JSON.parse(params.workflowJson)
   const ofClass = (name: string) => Object.entries<any>(workflow).filter(([, node]) => node.class_type === name)
   let conditioning = [params.promptNodeId, 0]
-  for (const id of dressing ? [params.poseNodeId, params.portraitNodeId] : [params.poseNodeId, params.portraitNodeId, params.costumeNodeId]) {
+  for (const id of [params.poseNodeId, params.portraitNodeId, params.costumeNodeId]) {
     const reference = workflow[`${id}3`]
     if (reference?.class_type !== 'ReferenceLatent') continue
     reference.inputs.conditioning = conditioning
@@ -282,23 +253,29 @@ export function poseFirstConfig(config: ApiConfig, dressing?: string, { characte
   for (const [, node] of ofClass('CFGGuider')) node.inputs.positive = conditioning
   for (const [, node] of ofClass('ConditioningZeroOut')) node.inputs.conditioning = conditioning
 
-  const [[, guider], [, sampler], [decodeId, decode], [, save]] = [ofClass('CFGGuider')[0], ofClass('SamplerCustomAdvanced')[0], ofClass('VAEDecode')[0], ofClass('SaveImage')[0]]
-  if (dressing) {
-    // The first pass takes only the face from the portrait. Smaller, it no longer sets the size of the head, and runs faster.
+  const [[, guider], [, sampler], [, decode], [, save]] = [ofClass('CFGGuider')[0], ofClass('SamplerCustomAdvanced')[0], ofClass('VAEDecode')[0], ofClass('SaveImage')[0]]
+  if (outfit) {
+    // Only the face comes from the portrait. Smaller, it no longer sets the size of the head, and runs faster.
     const portrait = workflow[`${params.portraitNodeId}1`]
     if (portrait?.class_type === 'ImageScaleToTotalPixels' && !characterSheet) portrait.inputs.megapixels = 0.25
-    const add = (id: string, class_type: string, title: string, inputs: Record<string, unknown>) => { workflow[id] = { inputs, class_type, _meta: { title } } }
-    const outfit = params.costumeNodeId
-    add('60', 'CLIPTextEncode', '第二步提示词 · 换装', { text: dressing, clip: workflow[params.promptNodeId].inputs.clip })
-    add('61', 'VAEEncode', '第一步结果 · 编码', { pixels: [decodeId, 0], vae: decode.inputs.vae })
-    add('62', 'ReferenceLatent', '第一步结果 · 参考', { conditioning: ['60', 0], latent: ['61', 0] })
-    workflow[`${outfit}3`].inputs.conditioning = ['62', 0]
-    add('63', 'ConditioningZeroOut', '第二步空反向条件', { conditioning: [`${outfit}3`, 0] })
-    add('64', 'CFGGuider', '第二步 CFG 引导', { ...guider.inputs, positive: [`${outfit}3`, 0], negative: ['63', 0] })
-    add('65', 'RandomNoise', '第二步随机噪声', { noise_seed: 20261226 })
-    add('66', 'SamplerCustomAdvanced', '第二步采样', { ...sampler.inputs, noise: ['65', 0], guider: ['64', 0] })
-    add('67', 'VAEDecode', '第二步 VAE 解码', { ...decode.inputs, samples: ['66', 0] })
-    save.inputs.images = ['67', 0]
+  }
+  // The first step decides where the body is. An outfit picture shows upright clothes, and with it in this step people in
+  // unusual poses stood up or got extra heads and legs. So the outfit joins from the second step on.
+  const [[samplerId] = []] = ofClass('SamplerCustomAdvanced')
+  const clothes = workflow[`${params.costumeNodeId}3`]
+  if (outfit && samplerId && clothes?.class_type === 'ReferenceLatent') {
+    const add = (id: string, class_type: string, title: string, inputs: Record<string, unknown>) => { workflow[id] = { inputs, class_type, _meta: { title: `先定姿势 · ${title}` } } }
+    let first = clothes.inputs.conditioning
+    if (scene) {
+      add('94', 'ReferenceLatent', '场景', { conditioning: first, latent: [`${SCENE_NODE}2`, 0] })
+      first = ['94', 0]
+    }
+    add('95', 'ConditioningZeroOut', '空反向条件', { conditioning: first })
+    add('96', 'CFGGuider', 'CFG 引导', { ...guider.inputs, positive: first, negative: ['95', 0] })
+    add('97', 'SplitSigmas', '第一步与其余步', { sigmas: sampler.inputs.sigmas, step: 1 })
+    add('98', 'SamplerCustomAdvanced', '第一步', { ...sampler.inputs, guider: ['96', 0], sigmas: ['97', 0] })
+    add('99', 'DisableNoise', '不再加噪', {})
+    workflow[samplerId].inputs = { ...sampler.inputs, noise: ['99', 0], sigmas: ['97', 1], latent_image: ['98', 0] }
   }
   const [[, scheduler] = [], [, latent] = []] = [ofClass('Flux2Scheduler')[0], ofClass('EmptyFlux2LatentImage')[0]]
   if (closeUp && scheduler && latent) {

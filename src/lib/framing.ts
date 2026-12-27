@@ -18,6 +18,7 @@ export const OUTFIT_PART: Record<Wide, number> = { knees: 0.85, waist: 0.62 }
 const SHOES = /\b(?:boots?|booties|shoes?|heels?|pumps|sneakers|loafers|sandals|slippers|flats|mary janes?|oxfords?|clogs)\b|鞋|靴/i
 /** The outfit description without what no closer shot shows. */
 export const withoutShoes = (words: string) => words.split(/\s*[,，、·]\s*/).filter((part) => part && !SHOES.test(part)).join(', ')
+export const onlyShoes = (words: string) => words.split(/\s*[,，、・·]\s*/).filter((part) => SHOES.test(part)).join(', ')
 export const isCloseUp = (framing?: Framing) => Boolean(framing) && SHOT_AS[framing!] !== framing
 
 export interface HeadSpot {

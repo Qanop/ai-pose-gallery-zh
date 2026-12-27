@@ -6,12 +6,13 @@ import { Section } from '@/components/common/FormSection'
 import { PickTile } from '@/components/common/PickTile'
 import { Button } from '@/components/ui/button'
 import { characterName, costumeName, portraitStyle, t } from '@/i18n'
-import { patchSet, type PoseSet } from '@/lib/photoshoot'
+import { ownPrompt, patchSet, type PoseSet } from '@/lib/photoshoot'
 import { referenceImageUrl } from '@/lib/recipeImages'
 import { canBeAdult, canSetAge, type ModelAge, promptFamily } from '@/lib/shotPrompt'
 import { cn } from '@/lib/utils'
 import { updatePhotoshoot, useMyOutfits } from '@/store/photoshootStore'
 import { useStudio } from '@/store/studioStore'
+import { OutfitWords } from './OutfitWords'
 import { type ReferenceKind, ReferencePicker } from './ReferencePicker'
 
 interface SlotProps {
@@ -93,6 +94,7 @@ export function ModelPanel({ set }: { set: PoseSet | null }) {
           </>
         )}
       </div>
+      {!isCharacter && recipe.costume && promptFamily(apiConfig) === 'flux' && <OutfitWords item={recipe.costume} config={apiConfig} />}
       {!isCharacter && (
         <div className="grid min-w-0 gap-2">
           <div className="flex flex-wrap items-center justify-between gap-2">
@@ -114,7 +116,7 @@ export function ModelPanel({ set }: { set: PoseSet | null }) {
         <div className="grid min-w-0 gap-4 @lg/section:grid-cols-2">
           {aged && (
             <Choice<ModelAge> icon={UserRoundIcon} label={t('模特年龄')} value={set.age ?? 'young'} onChange={(age) => patch({ age: age === 'old' ? 'old' : undefined })}
-              hint={set.prompts?.[promptFamily(apiConfig)] !== undefined ? t('连拍提示词已手动修改，年龄设置不会生效。点提示词的「重置」即可恢复。') : undefined}
+              hint={ownPrompt(set, promptFamily(apiConfig)) !== undefined ? t('连拍提示词已手动修改，年龄设置不会生效。点提示词的「重置」即可恢复。') : undefined}
               options={[{ value: 'young', label: t('年轻'), note: t('约 20 岁') }, { value: 'old', label: t('年长'), note: t('约 50 岁') }]} />
           )}
           {shaped && (

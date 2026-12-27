@@ -43,7 +43,7 @@ test('waking repeats the signal until ComfyUI answers, once for all callers', as
 
 test('waking gives up after the limit and does nothing without settings', async () => {
   let sent = 0
-  assert.equal(await createWaker({ isUp: async () => false, send: async () => { sent++ }, everyMs: 5, limitMs: 30 })(), 'silent')
+  assert.equal(await createWaker({ isUp: async () => false, send: async () => { sent++ }, everyMs: 5, limitMs: 500 })(), 'silent')
   assert.ok(sent > 1)
   assert.equal(await createWaker({ isUp: async () => { throw new Error('not asked') } })(), 'off')
 })

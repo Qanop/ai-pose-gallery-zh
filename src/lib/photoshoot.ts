@@ -7,7 +7,7 @@ import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
-import { canBeAdult, canSplitSteps, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, promptSteps, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine, withoutObjects, withoutLightWords } from '@/lib/shotPrompt'
+import { canBeAdult, hasOutfitImage, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, isOldTwoStep, SCENE_NODE, roomText, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine, withoutObjects, withoutLightWords } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
 import type { ApiConfig, CharacterCardItem, ImageProviderId, PoseItem, RecipeState } from '@/types/gallery'
 
@@ -39,8 +39,6 @@ export interface PoseSet {
   /** A light setup for every shot. Missing leaves the light to the place and the style. */
   light?: SetLight
   shotsPerPose: number
-  /** FLUX.2 only: 2 (default) poses the person first and dresses them after that, 1 does both at once. */
-  steps?: 1 | 2
   /** FLUX.2 only: 'adult' (default) sends the poses with the proportions of an adult, 'drawing' as they are drawn. */
   body?: 'adult' | 'drawing'
   /** Missing means young. Only library portraits follow it. */
@@ -298,7 +296,7 @@ function withScene(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null)
 
 /** The automatic prompt of a group, before the slots are filled. */
 export function groupTemplate(recipe: RecipeState, config: ApiConfig, set?: PoseSet | null, framing?: Framing): string {
-  return shotPromptTemplate(withScene(recipe, config, set), config, { steps: set?.steps, adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)), age: set?.age, framing, light: Boolean(set?.light) })
+  return shotPromptTemplate(withScene(recipe, config, set), config, { adult: set?.body !== 'drawing', place: Boolean(scenePicture(config, set)), age: set?.age, framing, light: Boolean(set?.light) })
 }
 
 /** The plain studio in the brightness of the light setup. */
@@ -310,8 +308,8 @@ function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfi
   const room = Boolean(poseRoom(config, set, pose)), picture = scenePicture(config, set)
   const about = light ? withoutLightWords(set.sceneImage?.words ?? '') : set.sceneImage?.words ?? ''
   const words = [room && pose.framing ? withoutObjects(about) : about, set.scene].map((text) => text?.trim()).filter(Boolean).join(family === 'flux' ? ', ' : '，')
-  // In two steps the outfit comes later, so the scene is the third image; in one step it follows the outfit.
-  const number = canSplitSteps(recipe, config) && !promptSteps(template)[1] ? 4 : 3
+  // The scene follows the outfit.
+  const number = hasOutfitImage(recipe, config) ? 4 : 3
   const place = room
     ? roomText(words, Boolean(light))
     : picture
@@ -324,12 +322,11 @@ function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfi
 export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem, prompt?: string, fixOf?: string): GenerationJob {
   const family = promptFamily(config)
   // An own prompt may contain slots too, for example when it was copied from the group.
-  const full = prompt === undefined ? groupShotPrompt(recipe, config, set, pose) : fillGroupPrompt(prompt, recipe, config, set, pose)
+  const full = prompt === undefined || isOldTwoStep(prompt) ? groupShotPrompt(recipe, config, set, pose) : fillGroupPrompt(prompt, recipe, config, set, pose)
   const look = shotLook(recipe)
   const scene = scenePicture(config, set)
   const room = poseRoom(config, set, pose)
-  const [first, dressing] = family === 'flux' && canSplitSteps(recipe, config) ? promptSteps(full) : [full, undefined]
-  const ordered = poseFirstConfig(config, dressing, { characterSheet: Boolean(effectiveRecipe(recipe).character), scene: scene !== undefined && !room, closeUp: isCloseUp(pose.framing) ? closeUpPrompt(pose.framing!, pictureOf(config)) : undefined })
+  const ordered = poseFirstConfig(config, { characterSheet: Boolean(effectiveRecipe(recipe).character), outfit: hasOutfitImage(recipe, config), scene: scene !== undefined && !room, closeUp: isCloseUp(pose.framing) ? closeUpPrompt(pose.framing!, pictureOf(config)) : undefined })
   return {
     label: pose.姿势名称,
     recipe: {
@@ -340,25 +337,30 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
         workflowImagesIdentity: workflowIdentity(ordered.comfyuiParams.workflowJson),
       }),
     },
-    prompt: first,
+    prompt: full,
     config: ordered,
-    // The shot keeps both steps, so Fix can edit them.
     target: {
       kind: 'shot', setId: set.id, poseId: pose.id, family, ...(look && { look }), ...(scene && { place: { id: scene.id, name: scene.name } }),
-      ...(fixOf && { fixOf }), ...(dressing ? { prompt: full } : {}),
+      ...(fixOf && { fixOf }),
     },
   }
 }
 
+/** The prompt the user wrote for this group. */
+export function ownPrompt(set: PoseSet | null | undefined, family: PromptFamily): string | undefined {
+  const own = set?.prompts?.[family]
+  return own !== undefined && isOldTwoStep(own) ? undefined : own
+}
+
 export function groupShotPrompt(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem): string {
   const family = promptFamily(config)
-  const template = set.prompts?.[family] ?? groupTemplate(recipe, config, set, pose.framing)
+  const template = ownPrompt(set, family) ?? groupTemplate(recipe, config, set, pose.framing)
   return fillGroupPrompt(set.light ? withLightLine(template, family) : template, recipe, config, set, pose)
 }
 
 /** A prompt fits another shot only with the same image order and the same scene picture. */
 export const promptStillFits = (shot: Shot, config: ApiConfig, set: PoseSet) =>
-  shot.family === promptFamily(config) && shot.place?.id === scenePicture(config, set)?.id
+  shot.family === promptFamily(config) && !isOldTwoStep(shot.prompt) && shot.place?.id === scenePicture(config, set)?.id
 
 /** One job per shot, pose after pose. `onlyMissing` leaves out shots that already exist, to continue a stopped burst. */
 export function burstJobs(params: { recipe: RecipeState; config: ApiConfig; set: PoseSet; poses?: PoseItem[]; shots?: Shot[]; onlyMissing?: boolean; perPose?: number }): GenerationJob[] {
