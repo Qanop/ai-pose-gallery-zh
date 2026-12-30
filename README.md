@@ -121,7 +121,16 @@
 - **空间测量**：ComfyUI 装有 MoGe 2 时，新背景保存后自动测量，卡片上显示地面延伸与镜头高度；从单张照片估算，数值为近似值。
 - **自动描述**：ComfyUI 装有 Qwen3-VL 时，新背景会自动写好说明；已有的背景点「自动描述」即可。
 
-### 2.5.2 布光解析（`/light`） `NEW`
+### 2.5.2 更换背景（`/swap`） `NEW`
+- **人物不变，只换环境**：加入一张或多张人物照片，脸、头发、服装与姿势直接取自原照片的像素，模型只绘制周围的环境与影子。
+- **我的背景**：选用背景库中的地方。照片的相机高度、俯角与距离由 MoGe 2 测出，背景按同一视角重新绘制；生成前即可看到粗略预览，并可调整高度、俯角、旋转、远近与左右。没有 MoGe 或背景看不到地面时，改为手动移动与缩放。
+- **文字描述**：10 种现成的地方（圣诞客厅、雪中木屋、晴朗海滩、秋日公园、影棚……），也可以自己写。
+- **原地变美**：同一个地方，但变成晴天、有雪、夕阳、整洁或有圣诞装饰，适合下雨或阴天拍的照片。这些变化也可用于背景库中的地方。
+- **成片**：与原照片并排对比，调整人物身上的环境光，以照片原尺寸下载。模型移动了人物时会自动重试，仍不理想则在图上提示。
+- **修正姿势（可选）**：用文字改变姿势，结果作为新照片加入。此时人物由模型重新绘制，请先检查脸和手。
+- 需要 ComfyUI 与 FLUX.2 klein 4B，不需要另装抠图模型。做法见 [`docs/comfyui-local.md`](docs/comfyui-local.md)。
+
+### 2.5.3 布光解析（`/light`） `NEW`
 - **看懂一张照片的光**：加入喜欢的照片（也可从成片或背景库选择），显示布光名称、光源、软硬、俯视示意图与分步布置方法：主光位置、软硬、补光、轮廓光、背景与相机设置。可在「窗户」与「灯或闪光灯」之间切换，步骤随之改变。
 - **现成布光**：8 种常用布光（窗光、逆光阳光、商品平光、蝴蝶光、伦勃朗光、侧光、双侧轮廓光、直射闪光），附同一姿势与房间的对比图，可直接用于连拍。
 - **布光参数**：每种布光（现成的或从照片读到的）都列出主光、补光或反光板、轮廓光、背景与相机的位置、高度、距离、光质，以及相对主光的亮度，不限定器材。
@@ -339,7 +348,7 @@ git clone --depth 1 https://github.com/anhao/ai-pose-gallery-zh.git
 │   └── web/                # ComfyUI 画布节点缩略图预览与 4,785 张可视化弹窗选图器 (extension.js / style.css)
 ├── src/
 │   ├── components/         # 通用组件、AppLayout 响应式导航、GalleryLightbox 灯箱、RecipeDock
-│   ├── routes/             # 页面路由：概览(index)、角色卡(characters)、姿势(poses)、服装(costumes)、人像(portraits)、合成台(studio)、写真连拍(photoshoot)、参考提取台(extractor)、背景库(backgrounds)、布光解析(light)、角色卡创作台(character-studio)、MCP接入(mcp-guide)、配置(settings)、指南(guide)
+│   ├── routes/             # 页面路由：概览(index)、角色卡(characters)、姿势(poses)、服装(costumes)、人像(portraits)、合成台(studio)、写真连拍(photoshoot)、参考提取台(extractor)、背景库(backgrounds)、更换背景(swap)、布光解析(light)、角色卡创作台(character-studio)、MCP接入(mcp-guide)、配置(settings)、指南(guide)
 │   ├── i18n/               # 界面多语言（中文默认，附加 en / th；locales/ 为界面文案）
 │   ├── services/           # 5 大 AI 图像协议客户端 (aiGenerator.ts) 与 Canvas 拼图合成 (canvasComposer.ts)
 │   ├── store/              # 全局配方、生图状态与 IndexedDB 历史管理 (studioStore.tsx)

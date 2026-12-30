@@ -309,7 +309,7 @@ export async function bodyCards(config: ApiConfig, read: Pick<ReadBody, 'image' 
 /** Real sizes need both: the space of the scene and the body of the pose. */
 export const canMeasureRooms = async (config: ApiConfig) => (await canReadBodies(config)) && hasComfyModel(config, ROOM_LOADER)
 
-async function readScene(config: ApiConfig, image: string): Promise<RoomMesh> {
+export async function readScene(config: ApiConfig, image: string): Promise<RoomMesh> {
   const outputs = await runComfyWorkflow(config, roomWorkflow(image))
   const file = outputs.room?.['3d']?.[0]
   if (!file) throw new Error('[ComfyUI] no geometry')
@@ -331,7 +331,7 @@ const views = new Map<string, Promise<string>>()
 const meshes = new Map<string, Promise<RoomMesh>>()
 let preparing: Promise<unknown> = Promise.resolve()
 
-function remember<T>(map: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
+export function remember<T>(map: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
   const known = map.get(key)
   if (known) return known
   const made = make()
@@ -355,7 +355,7 @@ function bodyOf(config: ApiConfig, pose: PoseItem) {
 const sceneUpload = (config: ApiConfig, room: PlacedIn) => remember(uploads, roomKey(config, room), () => uploadToComfy(config, room.url, 'studio_scene'))
 const spotOf = ({ space, spot }: PlacedIn, { min, max }: BodyReading) => spot ?? bestSpot(space, max[1] - min[1], (max[2] - min[2]) / 2)
 
-function toUrl({ data, width, height }: Pixels): string {
+export function toUrl({ data, width, height }: Pixels): string {
   const canvas = document.createElement('canvas')
   canvas.width = width
   canvas.height = height

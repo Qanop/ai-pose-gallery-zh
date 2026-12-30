@@ -1,5 +1,6 @@
 import { DownloadIcon, LoaderCircleIcon, RotateCcwIcon, Trash2Icon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
+import { Slider } from '@/components/common/Slider'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { type LightSetup, lightDifferences } from '@/lib/lightSetup'
@@ -117,15 +118,5 @@ export function PhotoFix({ setup, reading }: { setup: LightSetup; reading: boole
         </div>
       </div>
     </div>
-  )
-}
-
-function Slider({ label, value, min, max, step, text, onChange }: { label: string; value: number; min: number; max: number; step: number; text: string; onChange: (value: number) => void }) {
-  return (
-    <label className="grid min-h-9 grid-cols-[6.5rem_minmax(0,1fr)_3.25rem] items-center gap-3 text-sm">
-      <span className="truncate">{label}</span>
-      <input type="range" min={min} max={max} step={step} value={value} aria-valuetext={text} onChange={(e) => onChange(Number(e.target.value))} className="h-9 min-w-0 accent-primary" />
-      <span className="text-right text-xs tabular-nums text-muted-foreground">{text}</span>
-    </label>
   )
 }
