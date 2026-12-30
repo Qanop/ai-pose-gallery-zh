@@ -11,11 +11,12 @@ import type { ApiConfig } from '@/types/gallery'
 
 export const spaceService = () => import('@/services/comfyBody')
 
-type Need = 'body' | 'room' | 'words' | 'swap'
+type Need = 'body' | 'room' | 'words' | 'swap' | 'surfaces'
 const CHECK: Record<Need, (config: ApiConfig) => Promise<boolean>> = {
   body: async (config) => (await spaceService()).canReadBodies(config),
   room: async (config) => (await spaceService()).canMeasureRooms(config),
   words: async (config) => (await spaceService()).canDescribe(config),
+  surfaces: async (config) => (await import('@/services/editPhoto')).canReadSurfaces(config),
   swap: async (config) => (await import('@/services/swapPlace')).canSwapPlaces(config),
 }
 /** Whether ComfyUI can turn a picture into a 3D body, also measure rooms, put a picture into words, or exchange a background. */

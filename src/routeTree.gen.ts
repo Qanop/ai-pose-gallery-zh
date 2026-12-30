@@ -14,6 +14,7 @@ import { Route as BackgroundsRouteImport } from './routes/backgrounds'
 import { Route as CharacterStudioRouteImport } from './routes/character-studio'
 import { Route as CharactersRouteImport } from './routes/characters'
 import { Route as CostumesRouteImport } from './routes/costumes'
+import { Route as EditorRouteImport } from './routes/editor'
 import { Route as ExtractorRouteImport } from './routes/extractor'
 import { Route as GuideRouteImport } from './routes/guide'
 import { Route as LightRouteImport } from './routes/light'
@@ -48,6 +49,11 @@ const CharactersRoute = CharactersRouteImport.update({
 const CostumesRoute = CostumesRouteImport.update({
   id: '/costumes',
   path: '/costumes',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const EditorRoute = EditorRouteImport.update({
+  id: '/editor',
+  path: '/editor',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ExtractorRoute = ExtractorRouteImport.update({
@@ -107,6 +113,7 @@ export interface FileRoutesByFullPath {
   '/character-studio': typeof CharacterStudioRoute
   '/characters': typeof CharactersRoute
   '/costumes': typeof CostumesRoute
+  '/editor': typeof EditorRoute
   '/extractor': typeof ExtractorRoute
   '/guide': typeof GuideRoute
   '/light': typeof LightRoute
@@ -124,6 +131,7 @@ export interface FileRoutesByTo {
   '/character-studio': typeof CharacterStudioRoute
   '/characters': typeof CharactersRoute
   '/costumes': typeof CostumesRoute
+  '/editor': typeof EditorRoute
   '/extractor': typeof ExtractorRoute
   '/guide': typeof GuideRoute
   '/light': typeof LightRoute
@@ -142,6 +150,7 @@ export interface FileRoutesById {
   '/character-studio': typeof CharacterStudioRoute
   '/characters': typeof CharactersRoute
   '/costumes': typeof CostumesRoute
+  '/editor': typeof EditorRoute
   '/extractor': typeof ExtractorRoute
   '/guide': typeof GuideRoute
   '/light': typeof LightRoute
@@ -161,6 +170,7 @@ export interface FileRouteTypes {
     | '/character-studio'
     | '/characters'
     | '/costumes'
+    | '/editor'
     | '/extractor'
     | '/guide'
     | '/light'
@@ -178,6 +188,7 @@ export interface FileRouteTypes {
     | '/character-studio'
     | '/characters'
     | '/costumes'
+    | '/editor'
     | '/extractor'
     | '/guide'
     | '/light'
@@ -195,6 +206,7 @@ export interface FileRouteTypes {
     | '/character-studio'
     | '/characters'
     | '/costumes'
+    | '/editor'
     | '/extractor'
     | '/guide'
     | '/light'
@@ -213,6 +225,7 @@ export interface RootRouteChildren {
   CharacterStudioRoute: typeof CharacterStudioRoute
   CharactersRoute: typeof CharactersRoute
   CostumesRoute: typeof CostumesRoute
+  EditorRoute: typeof EditorRoute
   ExtractorRoute: typeof ExtractorRoute
   GuideRoute: typeof GuideRoute
   LightRoute: typeof LightRoute
@@ -260,6 +273,13 @@ declare module '@tanstack/react-router' {
       path: '/costumes'
       fullPath: '/costumes'
       preLoaderRoute: typeof CostumesRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/editor': {
+      id: '/editor'
+      path: '/editor'
+      fullPath: '/editor'
+      preLoaderRoute: typeof EditorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/extractor': {
@@ -341,6 +361,7 @@ const rootRouteChildren: RootRouteChildren = {
   CharacterStudioRoute: CharacterStudioRoute,
   CharactersRoute: CharactersRoute,
   CostumesRoute: CostumesRoute,
+  EditorRoute: EditorRoute,
   ExtractorRoute: ExtractorRoute,
   GuideRoute: GuideRoute,
   LightRoute: LightRoute,

@@ -39,7 +39,7 @@ export const navGroups: NavGroup[] = [
       { title: 'AI 角色合成台', to: '/studio', icon: SparklesIcon, badge: 'PRO' },
       { title: '写真连拍', to: '/photoshoot', icon: CameraIcon, isNew: true },
       { title: '参考提取台', to: '/extractor', icon: ScanLineIcon, isNew: true },
-      { title: '更换背景', to: '/swap', icon: ImageUpscaleIcon, isNew: true },
+      { title: '照片编辑台', to: '/editor', icon: ImageUpscaleIcon, isNew: true },
       { title: '布光解析', to: '/light', icon: LampIcon, isNew: true },
       { title: '角色卡创作台', to: '/character-studio', icon: WandSparklesIcon, isNew: true },
     ],

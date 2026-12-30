@@ -47,7 +47,7 @@ const MOST_STRETCH = 5
 const GRAZING = 0.06
 
 /** `picture` as seen by `camera`. Alpha is 0 where the picture shows nothing. */
-export function redrawRoom({ positions, triangles }: RoomMesh, picture: Pixels, room: RoomSpace, camera: BodyCamera, width: number, height: number): Pixels {
+export function redrawRoom({ positions, triangles }: RoomMesh, picture: Pixels, room: RoomSpace, camera: BodyCamera, width: number, height: number, moreFloor = true): Pixels {
   const count = positions.length / 3
   const first = roomAxes(room.up)
   // From the first camera to room coordinates to the new camera, in one matrix and one shift.
@@ -96,7 +96,7 @@ export function redrawRoom({ positions, triangles }: RoomMesh, picture: Pixels, 
       copyPixel(picture, (ga * u[a] + gb * u[b] + gc * u[c]) / all, (ga * v[a] + gb * v[b] + gc * v[c]) / all, data, at)
     }
   }
-  layFloor({ data, width, height }, picture, positions, room, camera)
+  if (moreFloor) layFloor({ data, width, height }, picture, positions, room, camera)
   return { data, width, height }
 }
 

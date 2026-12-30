@@ -1,5 +1,6 @@
 // Puts the person of a photo into another place with ComfyUI. FLUX.2 klein cuts the person out and draws the place around
 // them, MoGe finds the camera of the photo. The person in the result comes from the photo itself.
+import { lorasFor, withLoras, withLoraWords } from '@/lib/loras'
 import type { SceneItem } from '@/lib/photoshoot'
 import { measureRoom, ROOM_LOADER, type RoomMesh, type RoomSpace } from '@/lib/room'
 import { fillGaps, knownPixels, type Pixels, redrawRoom } from '@/lib/roomCamera'
@@ -18,12 +19,16 @@ const canMeasure = (config: ApiConfig) => hasComfyModel(config, ROOM_LOADER)
 /** The models see about one megapixel, so more is only a longer upload. */
 const SENT = 1600
 
-/** One picture and one instruction in, one picture out. */
-async function edit(config: ApiConfig, picture: Pixels, prompt: string): Promise<Blob> {
+export const KLEIN = JSON.stringify(FLUX2_KLEIN_SINGLE_IMAGE.workflow)
+
+/** One picture and one instruction in, one picture out. `styled` uses the LoRAs that were chosen for this model. */
+export async function edit(config: ApiConfig, picture: Pixels, prompt: string, styled = false): Promise<Blob> {
   const image = await uploadToComfy(config, toUrl(picture), 'studio_swap')
-  const { workflow, defaults } = structuredClone(FLUX2_KLEIN_SINGLE_IMAGE)
+  const loras = styled ? lorasFor(KLEIN, config.comfyuiParams.loras) : []
+  const { defaults } = FLUX2_KLEIN_SINGLE_IMAGE
+  const workflow = JSON.parse(withLoras(KLEIN, loras))
   workflow[defaults.poseNodeId].inputs.image = image
-  workflow[defaults.promptNodeId].inputs.text = prompt
+  workflow[defaults.promptNodeId].inputs.text = withLoraWords(prompt, loras)
   workflow['45'].inputs.noise_seed = Math.floor(Math.random() * 2 ** 48)
   const outputs = await runComfyWorkflow(config, workflow)
   const file = Object.values(outputs).flatMap((output) => output?.images ?? [])[0]
@@ -54,11 +59,6 @@ export async function cutPhoto(config: ApiConfig, url: string): Promise<CutPhoto
   const mesh = await readScene(config, await uploadToComfy(config, toUrl(photo), 'studio_swap')).catch(() => null)
   return { mask, view: mesh && photoView(mesh, mask) }
 }
-
-/** Another pose or a small correction. The person is drawn again by the image model, so it makes a new photo. */
-export const correctPose = async (config: ApiConfig, url: string, words: string): Promise<Blob> => edit(config, await pixels(url, SENT), `Change only the pose of the person in image 1: ${words.trim().replace(/[.。\s]+$/, '')}.
-The person keeps the same face, hair, body shape, clothes and shoes. The place, the light, the camera and the framing stay the same.
-Natural anatomy with two arms and two legs. One realistic photo. No text.`)
 
 // --- The place -------------------------------------------------------------------------------------------------
 
@@ -97,7 +97,7 @@ function softPlace(photo: Pixels, mask: Mask): Pixels {
 }
 
 const GRAY = [128, 128, 128] as const
-const sized = async (picture: Pixels, width: number, height: number) => {
+export const sized = async (picture: Pixels, width: number, height: number) => {
   const image = new OffscreenCanvas(picture.width, picture.height)
   image.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(picture.data), picture.width, picture.height), 0, 0)
   const canvas = new OffscreenCanvas(width, height)
@@ -127,7 +127,7 @@ export async function swapPlace(config: ApiConfig, photo: { url: string; cut: Cu
   const canvas = (start: SwapStart) => (start === 'photo' ? picture : montage(picture, mask, start === 'gray' ? GRAY : behind!))
   let best: Swapped | undefined
   for (const start of swapStarts(plan, isCropped(mask))) {
-    const drawn = await edit(config, canvas(start), swapPrompt(plan, start))
+    const drawn = await edit(config, canvas(start), swapPrompt(plan, start), true)
     const same = sameShape(small, await pixels(await blobToDataUrl(drawn), 440), mask)
     if (!best || same > best.same) best = { drawn, same }
     if (best.same >= SAME_PERSON) break
@@ -142,7 +142,12 @@ export async function finishSwap(photoUrl: string, drawnUrl: string, mask: Mask,
   const photo = await pixels(photoUrl, maxSide)
   const drawn = await sized(await pixels(drawnUrl), photo.width, photo.height)
   const { data, width, height } = restorePerson(photo, drawn, mask, light / 100)
+  return toPhoto({ data, width, height })
+}
+
+/** Edits follow each other, so hardly anything may be lost. */
+export function toPhoto({ data, width, height }: Pixels): Promise<Blob> {
   const canvas = new OffscreenCanvas(width, height)
   canvas.getContext('2d')!.putImageData(new ImageData(new Uint8ClampedArray(data), width, height), 0, 0)
-  return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.95 })
+  return canvas.convertToBlob({ type: 'image/jpeg', quality: 0.97 })
 }

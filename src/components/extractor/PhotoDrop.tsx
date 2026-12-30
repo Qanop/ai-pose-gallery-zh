@@ -4,6 +4,7 @@ import { t } from '@/i18n'
 import { toast } from '@/lib/notifications'
 import { photoAspect, type SourcePhoto } from '@/lib/photoshoot'
 import { photoName } from '@/lib/poseDescription'
+import { cn } from '@/lib/utils'
 import { fileToDataUrl, loadImage } from '@/services/aiShared'
 
 interface Props {
@@ -13,10 +14,12 @@ interface Props {
   disabled?: boolean
   /** Keeps a photo that will be downloaded again larger than a reference picture. */
   large?: boolean
+  /** Only the icon, as a square. */
+  small?: boolean
   onAdd: (photo: SourcePhoto) => Promise<void>
 }
 
-export function PhotoDrop({ label, fallbackName, disabled, large, onAdd }: Props) {
+export function PhotoDrop({ label, fallbackName, disabled, large, small, onAdd }: Props) {
   const [reading, setReading] = useState(false)
   const inputRef = useRef<HTMLInputElement | null>(null)
 
@@ -61,10 +64,12 @@ export function PhotoDrop({ label, fallbackName, disabled, large, onAdd }: Props
           e.preventDefault()
           void addFiles(Array.from(e.dataTransfer.files))
         }}
-        className="flex min-h-20 items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-background px-4 text-sm text-muted-foreground transition hover:border-primary hover:text-foreground"
+        aria-label={small ? label : undefined}
+        title={small ? label : undefined}
+        className={cn('flex items-center justify-center gap-2 rounded-xl border border-dashed border-border bg-background text-sm text-muted-foreground transition hover:border-primary hover:text-foreground', small ? 'size-14 shrink-0' : 'min-h-20 px-4')}
       >
         {reading ? <LoaderCircleIcon className="size-4 animate-spin motion-reduce:animate-none" /> : <ImagePlusIcon className="size-4" />}
-        {label}
+        {!small && label}
       </button>
     </>
   )

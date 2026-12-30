@@ -11,10 +11,11 @@ import { onComfyAwake, wakeComfy } from '@/services/comfyWake'
 import { useStudio } from '@/store/studioStore'
 import type { LoraChoice } from '@/types/gallery'
 
-/** Chooses LoRA files of this ComfyUI for the model of the current workflow. */
-export function LoraPicker() {
+/** Chooses LoRA files of this ComfyUI for the model of the current workflow, or of another one. */
+export function LoraPicker({ workflow }: { workflow?: string }) {
   const { apiConfig, updateComfyUiParams } = useStudio()
-  const { workflowJson, loras: saved } = apiConfig.comfyuiParams
+  const { workflowJson: current, loras: saved } = apiConfig.comfyuiParams
+  const workflowJson = workflow ?? current
   const { baseUrl, apiKey } = apiConfig.providers.comfyui
   const model = modelFile(workflowJson)
   const chosen = lorasFor(workflowJson, saved)

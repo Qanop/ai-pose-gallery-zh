@@ -1,7 +1,7 @@
 // What the image model is asked for when a person gets another place. The person is put back from the photo afterwards,
 // so the words only have to keep them where they are.
 import type { Pixels } from '@/lib/roomCamera'
-import type { Mask, Screen } from '@/lib/swapPicture'
+import { type Mask, type Screen, SCREEN_NAMES } from '@/lib/swapPicture'
 
 /** Moves the camera of the new place away from the calculated one. Meters and degrees. */
 export interface Adjust { height: number; tilt: number; turn: number; distance: number; side: number }
@@ -50,9 +50,8 @@ export const joinWords = (picked: string[], own: string) =>
 const KEEP = 'The person stays exactly the same: same pose, position, size, face, hair, clothes and shoes, cut off by the same edges of the picture.'
 const SHADOW = 'The light of the place falls on the person, with a natural soft shadow where the body touches the ground.'
 
-const SCREENS: Record<Screen, string> = { green: 'pure green (#00FF00)', magenta: 'pure magenta (#FF00FF)' }
 /** The copy that shows where the person is. */
-export const screenPrompt = (screen: Screen) => `Replace the background of image 1 with one plain flat ${SCREENS[screen]} without any shadow, floor or object.
+export const screenPrompt = (screen: Screen) => `Replace the background of image 1 with one plain flat ${SCREEN_NAMES[screen]} without any shadow, floor or object.
 The person stays exactly the same: same pose, position, size, face, hair, clothes and shoes, same camera and framing.`
 
 /** What the image model gets to see behind the person: the place itself, plain gray, or the photo as it is. */

@@ -1,10 +1,10 @@
 import { t } from '@/i18n'
 import type { SceneItem } from '@/lib/photoshoot'
 import { joinWords, PLACE_CHANGES, PLACE_IDEAS, type SwapPlan } from '@/lib/swapPlan'
-import type { SwapState } from '@/store/swapStore'
+import type { PlaceChoice } from '@/store/editorStore'
 
 /** What the present choices ask for, and how the result is called. Null while something is missing. */
-export function currentPlan(state: SwapState, scenes: SceneItem[]): { plan: SwapPlan; name: string; scene?: SceneItem } | null {
+export function currentPlan(state: PlaceChoice, scenes: SceneItem[]): { plan: SwapPlan; name: string; scene?: SceneItem } | null {
   const changes = joinWords(state.changes, state.extra)
   const changed = [...PLACE_CHANGES.filter(({ id }) => state.changes.includes(id)).map(({ label }) => t(label)), state.extra.trim()].filter(Boolean).join(', ')
   if (state.from === 'scene') {

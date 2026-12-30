@@ -46,6 +46,7 @@ export function blurMask({ data, width, height }: Mask, radius: number): Mask {
 
 /** The color that the image model puts behind the person. Green clothes need another one. */
 export type Screen = 'green' | 'magenta'
+export const SCREEN_NAMES: Record<Screen, string> = { green: 'pure green (#00FF00)', magenta: 'pure magenta (#FF00FF)' }
 
 /** How much of the picture has the color of the screen already. */
 export function screenFor({ data }: Pick<Pixels, 'data'>): Screen {
@@ -113,7 +114,7 @@ export function montage(photo: Pixels, mask: Mask, behind: Pixels | readonly [nu
 }
 
 /** Half see-through pixels still have the color of the old place. They get that of the person next to them. */
-function cleanEdge({ data, width, height }: Pixels, cover: Float32Array): Uint8ClampedArray {
+export function cleanEdge({ data, width, height }: Pixels, cover: Float32Array): Uint8ClampedArray {
   const sure = Float32Array.from(cover, (v) => (v > 0.97 ? 1 : 0))
   const radius = Math.max(1, width * 0.003)
   const weight = blurMask({ data: sure, width, height }, radius).data
