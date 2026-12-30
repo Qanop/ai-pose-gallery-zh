@@ -35,7 +35,7 @@ export function LampPlan({ lamps, picked, onPick, onMove }: { lamps: Lamp[]; pic
             onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); onPick(lamp.id) }}
             onPointerMove={(event) => { if (event.currentTarget.hasPointerCapture(event.pointerId)) move(event, lamp.id) }}
             onKeyDown={(event) => { const by: Record<string, [number, number]> = { ArrowLeft: [-5, 0], ArrowRight: [5, 0], ArrowUp: [0, 5], ArrowDown: [0, -5] }, step = by[event.key]; if (step) { event.preventDefault(); onMove(lamp.id, ((lamp.side + step[0] + 540) % 360) - 180, Math.min(90, Math.max(LOWEST, lamp.height + step[1]))) } }}>
-            <circle cx={x} cy={y} r="13" fill="transparent" stroke={lamp.id === picked ? '#10b981' : 'transparent'} strokeWidth="2.5" />
+            <circle cx={x} cy={y} r="13" fill="transparent" stroke={lamp.id === picked ? '#ffc266' : 'transparent'} strokeWidth="2.5" />
             <circle cx={x} cy={y} r="9" fill={lamp.color} stroke="#0008" />
             <text x={x} y={y + 3.2} textAnchor="middle" className="pointer-events-none fill-black text-[9px] font-bold">{i + 1}</text>
           </g>

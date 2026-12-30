@@ -1,6 +1,5 @@
 import { RotateCcwIcon } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Slider } from '@/components/common/Slider'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { t } from '@/i18n'
@@ -11,6 +10,7 @@ import { toCanvas } from '@/lib/pictureCanvas'
 import { lensFrame, type PhotoScene, SAME_ANGLE, type ShootAngle, viewPhoto } from '@/lib/shootAngle'
 import { personOf, runEdit } from '@/store/editorStore'
 import { useSpaceModel } from '@/store/spaceWork'
+import { Bar } from './Bar'
 import { CameraGlobe } from './CameraGlobe'
 import { Apply, Heading, Panel, Percent, Wait } from './parts'
 import { PREVIEW, type ToolProps, usePixels, usePreview } from './tool'
@@ -103,7 +103,7 @@ export function AngleTool({ config, photo, step, url, cut, ready, setPreview, se
       {scene && (
         <div>
           <Heading>{t('镜头')}</Heading>
-          <Slider label={t('焦距')} value={toStep(lens)} min={0} max={STEPS} step={1} text={`${lens} mm`} onChange={(at) => change({ lens: fromStep(at) })} />
+          <Bar label={t('焦距')} value={toStep(lens)} min={0} max={STEPS} step={1} text={`${lens} mm`} reset={toStep(own)} typed={toStep} onChange={(at) => change({ lens: fromStep(at) })} />
           <div role="group" aria-label={t('镜头')} className="mt-1 flex flex-wrap gap-1.5">
             {LENSES.map((value) => <Button key={value} size="sm" variant={near(lens, value) ? 'default' : 'outline'} aria-pressed={near(lens, value)} className="min-h-9 rounded-full tabular-nums" onClick={() => change({ lens: value })}>{value}</Button>)}
           </div>

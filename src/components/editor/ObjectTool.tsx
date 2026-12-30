@@ -81,7 +81,7 @@ export function ObjectTool({ config, photo, url, cut, ready, setPreview, setMode
       {(items.length > 0 || cutting > 0) && (
         <div className="grid grid-cols-4 gap-2">
           {cutting > 0 && <span className="flex aspect-square items-center justify-center rounded-xl bg-background" role="status" aria-label={t('正在去掉背景…')}><LoaderCircleIcon className="size-5 animate-spin motion-reduce:animate-none" /></span>}
-          {items.map(({ id, name, url: image }) => <button key={id} type="button" aria-pressed={id === chosen} aria-label={t('选用：{name}', { name })} title={name} onClick={() => { setChosen(id === chosen ? undefined : id) }} className={cn('aspect-square rounded-xl bg-background p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring', id === chosen && 'ring-4 ring-emerald-500 ring-inset')}><img src={image} alt="" className="h-full w-full object-contain" /></button>)}
+          {items.map(({ id, name, url: image }) => <button key={id} type="button" aria-pressed={id === chosen} aria-label={t('选用：{name}', { name })} title={name} onClick={() => { setChosen(id === chosen ? undefined : id) }} className={cn('aspect-square rounded-xl bg-background p-1 outline-none focus-visible:ring-3 focus-visible:ring-ring', id === chosen && 'ring-4 ring-primary ring-inset')}><img src={image} alt="" className="h-full w-full object-contain" /></button>)}
         </div>
       )}
       {cutting > 0 && <p className="text-xs text-muted-foreground">{t('正在去掉背景…')}</p>}

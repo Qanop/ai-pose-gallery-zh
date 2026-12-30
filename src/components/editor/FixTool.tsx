@@ -39,7 +39,7 @@ export function FixTool({ config, photo, step, cut, ready, pad, brush, setBrush,
     const mask = pad.read(), idea = REPAIR_IDEAS.find((item) => item.words === words), text = words.trim()
     void runEdit(photo, [name, idea ? t(idea.label) : text.slice(0, 40)].filter(Boolean).join(' · '), async (url, from) => {
       const service = await import('@/services/editPhoto')
-      if (kind === 'back') return { kind: 'fix', blob: await withFile(editFile.image(first.id), (original) => service.bringBack(url, original, mask!)) }
+      if (kind === 'back') return { kind: 'fix', blob: await withFile(editFile.image(first.id), (original) => service.bringBack(url, original, mask!)), moved: from.cut !== first.cut }
       const person = !mask && keep ? await personOf(config, from) : null
       return { kind: 'fix', blob: await service.fixPhoto(config, url, kind, text, mask, person), rebuilt: kind !== 'repair', moved: !mask && !person }
     })

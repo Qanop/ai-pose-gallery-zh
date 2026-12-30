@@ -20,7 +20,7 @@ export function fixPrompt(kind: Exclude<FixKind, 'back'>, words: string, brushed
   return `Change only this in image 1: ${say}.\n${REST} ${DRESSED} ${FITS}\n${END}`
 }
 
-export interface Idea { label: string; words: string; /** Lies in front of the person at the lower edge. */ front?: boolean }
+export interface Idea { label: string; words: string; /** The effect alone, for a painted place. */ here?: string; /** Lies in front of the person at the lower edge. */ front?: boolean }
 
 export const REPAIR_IDEAS: Idea[] = [
   { label: '手与手指', words: 'the hand is natural with five well formed fingers' },
@@ -33,18 +33,23 @@ export const REPAIR_IDEAS: Idea[] = [
 
 /** Things around the person that an image model draws better than a calculation. */
 export const MAGIC_IDEAS: Idea[] = [
-  { label: '发光翅膀', words: 'large translucent glowing wings of light behind the back of the person' },
-  { label: '魔法阵', words: 'a large glowing magic circle with fine ornaments floating behind the person' },
-  { label: '火焰', words: 'dynamic flames and glowing embers around and behind the person' },
-  { label: '水花', words: 'a dynamic ring of splashing clear water frozen in the air around the person' },
-  { label: '丝带飞舞', words: 'long flowing silk ribbons flying in the air behind and around the person' },
-  { label: '前景草穗', words: 'tall golden grass out of focus in the foreground along the lower edge and the corners', front: true },
-  { label: '冰晶', words: 'sharp glowing ice crystals growing from the ground behind the person' },
-  { label: '闪电', words: 'bright branching lightning behind the person' },
+  { label: '发光翅膀', words: 'large translucent glowing wings of light behind the back of the person', here: 'large translucent glowing wings of light' },
+  { label: '魔法阵', words: 'a large glowing magic circle with fine ornaments floating behind the person', here: 'a glowing magic circle with fine ornaments' },
+  { label: '火焰', words: 'dynamic flames and glowing embers around and behind the person', here: 'one burning flame with a few embers' },
+  { label: '水花', words: 'a dynamic ring of splashing clear water frozen in the air around the person', here: 'a dynamic splash of clear water frozen in the air' },
+  { label: '丝带飞舞', words: 'long flowing silk ribbons flying in the air behind and around the person', here: 'long flowing silk ribbons flying in the air' },
+  { label: '前景草穗', words: 'tall golden grass out of focus in the foreground along the lower edge and the corners', here: 'tall golden grass out of focus', front: true },
+  { label: '冰晶', words: 'sharp glowing ice crystals growing from the ground behind the person', here: 'sharp glowing ice crystals' },
+  { label: '闪电', words: 'bright branching lightning behind the person', here: 'bright branching lightning' },
 ]
 export const magicPrompt = (words: string) => `Add a special effect to image 1, like in a finished cosplay photo: ${clean(words)}.
 The person stays exactly the same: same pose, position, size, face, hair, clothes and shoes. The place and the camera stay the same.
 The effect casts its light on the person and the place.\n${END}`
+
+/** The same, where a flat magenta shape was painted. A see-through one is not followed. */
+export const placedMagicPrompt = (words: string) => `Image 1 has a flat magenta shape on it. Turn the magenta shape into this: ${clean(words)}. It has the same position, size and extent as the magenta shape, and there is none of it anywhere else. No magenta stays; where the effect is see-through the photo continues behind it.
+The person stays exactly the same: same pose, position, size, face, hair, clothes and shoes. The place and the camera stay the same. The effect casts its light on what is near it.
+${DRESSED}\n${END}`
 
 export const POSE_IDEAS: Idea[] = [
   { label: '看向镜头', words: 'the head and eyes are turned to the camera' },

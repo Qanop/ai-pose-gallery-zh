@@ -7,7 +7,7 @@ import { applyEdit, type Edit, NO_EDIT } from '@/lib/photoLook'
 import { invertMask, toCanvas } from '@/lib/pictureCanvas'
 import type { Pixels } from '@/lib/roomCamera'
 import type { Mask } from '@/lib/swapPicture'
-import { runEdit } from '@/store/editorStore'
+import { outlineOf, runEdit } from '@/store/editorStore'
 import { spaceService } from '@/store/spaceWork'
 import { Apply, BrushBar, Panel, Percent, Tabs } from './parts'
 import { PREVIEW, type ToolProps, usePixels, usePreview } from './tool'
@@ -22,7 +22,7 @@ const SLIDERS: readonly { key: keyof Edit; label: string }[] = [
 const edited = (picture: Pixels, edit: Edit, mask: Mask | null) => { const made = applyEdit(picture, edit); return mask ? blendMasked(picture, made, mask) : made }
 
 /** Brightness and color of the photo or a part of it. */
-export function AdjustTool({ photo, url, cut, pad, brush, setBrush, setMode, setPreview }: ToolProps) {
+export function AdjustTool({ config, photo, photos, url, cut, ready, pad, brush, setBrush, setMode, setPreview }: ToolProps) {
   const [area, setArea] = useState<Area>('all')
   const [edit, setEdit] = useState<Edit>(NO_EDIT)
   const strokes = useSyncExternalStore(pad.subscribe, pad.snapshot)
@@ -32,16 +32,22 @@ export function AdjustTool({ photo, url, cut, pad, brush, setBrush, setMode, set
   const maskOf = () => { const painted = area === 'brush' ? pad.read() : null; return area === 'brush' ? painted && softBorder(painted) : area === 'all' || !cut ? null : area === 'person' ? cut.mask : invertMask(cut.mask) }
   const nothing = area === 'brush' && pad.empty
   usePreview(setPreview, () => (picture && changed && !nothing ? toCanvas(edited(picture, edit, maskOf())) : null), [picture, edit, area, cut, strokes])
-  const apply = () => {
+  const apply = (all: boolean) => {
     const mask = maskOf()
-    void runEdit(photo, [t('调整'), t(AREAS.find(({ id }) => id === area)!.label)].join(' · '), async (full) => {
+    for (const item of all ? photos : [photo]) void runEdit(item, [t('调整'), t(AREAS.find(({ id }) => id === area)!.label)].join(' · '), async (full, from) => {
+      let part = mask
+      if (item !== photo && area !== 'all') {
+        const person = await outlineOf(config, from, ready)
+        if (!person) throw new Error(t('照片里没有找到人物'))
+        part = area === 'person' ? person : invertMask(person)
+      }
       const { pixels } = await spaceService(), { toPhoto } = await import('@/services/swapPlace')
-      return { kind: 'adjust', blob: await toPhoto(edited(await pixels(full), edit, mask)) }
+      return { kind: 'adjust', blob: await toPhoto(edited(await pixels(full), edit, part)) }
     })
     setEdit(NO_EDIT); pad.finish()
   }
   return (
-    <Panel title={t('调整')} hint={t('亮度与颜色，用于整张照片或其中一部分。')} action={<Apply label={t('应用调整')} reason={!changed ? t('请移动一个滑块。') : nothing ? t('请先在照片上涂抹。') : undefined} onClick={apply} />}>
+    <Panel title={t('调整')} hint={t('亮度与颜色，用于整张照片或其中一部分。')} action={<Apply label={t('应用调整')} reason={!changed ? t('请移动一个滑块。') : nothing ? t('请先在照片上涂抹。') : undefined} all={area === 'brush' ? undefined : { count: photos.length, onClick: () => apply(true) }} onClick={() => apply(false)} />}>
       <Tabs label={t('范围')} options={AREAS.filter(({ id }) => cut || id === 'all' || id === 'brush')} value={area} onPick={setArea} />
       {area === 'brush' && <BrushBar pad={pad} brush={brush} setBrush={setBrush} cut={cut} />}
       <div>{SLIDERS.map(({ key, label }) => <Percent key={key} label={t(label)} value={edit[key]} min={key === 'exposure' ? -2 : -100} max={key === 'exposure' ? 2 : 100} step={key === 'exposure' ? 0.05 : 1} unit="" onChange={(value) => setEdit({ ...edit, [key]: value })} />)}</div>

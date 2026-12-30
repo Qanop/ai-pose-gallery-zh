@@ -24,7 +24,7 @@ export interface PlaceChoice {
   changes: string[]
   extra: string
 }
-export interface EditorState extends PlaceChoice { photos: EditPhoto[]; active?: string; tool: Tool; /** Nobody was found in these outlines. */ nobody: string[] }
+export interface EditorState extends PlaceChoice { photos: EditPhoto[]; active?: string; tool: Tool; /** A gray stage, for judging colors. */ plain?: boolean; /** Nobody was found in these outlines. */ nobody: string[] }
 
 const editor = createPersistedStore<EditorState>('pose_atlas_editor_v1', { photos: [], tool: 'place', nobody: [], from: 'scene', adjust: NO_ADJUST, words: '', changes: [], extra: '' })
 export const useEditor = editor.use
@@ -86,6 +86,23 @@ export async function addPhoto(config: ApiConfig, name: string, blob: Blob): Pro
 }
 
 export const addFromUrl = async (config: ApiConfig, name: string, url: string) => { await addPhoto(config, name, await fetch(url).then((response) => response.blob())) }
+
+/** Files that were dropped, pasted or chosen anywhere in the editor. */
+export async function addFiles(config: ApiConfig, files: File[]): Promise<void> {
+  const images = files.filter((file) => file.type.startsWith('image/'))
+  if (!images.length) { if (files.length) toast.error(t('这不是图片文件。')); return }
+  const { fileToDataUrl } = await import('@/services/aiShared'), { photoName } = await import('@/lib/poseDescription')
+  for (const file of images) {
+    try { await addFromUrl(config, photoName(file.name) || t('照片'), await fileToDataUrl(file, 3072, 'image/jpeg')) } catch { toast.error(t('图片读取失败')) }
+  }
+}
+
+/** One step as a photo of its own, so two versions can go different ways. */
+export async function stepAsPhoto(config: ApiConfig, photo: EditPhoto, step: EditStep) {
+  const blob = await idbRead<Blob>(editFile.image(step.id))
+  if (!blob) { toast.error(t('图片读取失败')); return }
+  await addPhoto(config, photo.name, blob)
+}
 
 interface NewStep { kind: StepKind; name: string; blob: Blob; /** The person is not where they were. */ moved?: boolean; /** The surfaces around the person are others. */ rebuilt?: boolean; place?: EditStep['place']; drawn?: Blob }
 export async function addStep(photoId: string, from: EditStep, { kind, name, blob, moved, rebuilt, place, drawn }: NewStep): Promise<void> {
@@ -162,15 +179,20 @@ const subscribe = (listener: () => void) => { listeners.add(listener); return ()
 /** Steps that are being made, the first one right now. */
 export const useEditJobs = () => useSyncExternalStore(subscribe, () => jobs)
 
+/** Its picture is not kept. What ComfyUI has already started runs to its end. */
+export const cancelJob = (id: string) => setJobs(jobs.filter((job) => job.id !== id))
+const wanted = (id: string) => jobs.some((job) => job.id === id)
+
 /** One after another: ComfyUI has one graphics card, and the browser holds several large pictures for each. */
 let line: Promise<unknown> = Promise.resolve()
 export function runEdit(photo: EditPhoto, name: string, make: (url: string, step: EditStep) => Promise<Omit<NewStep, 'name'>>) {
   const step = stepOf(photo), job = { id: crypto.randomUUID(), photoId: photo.id, name }
   setJobs([...jobs, job])
   const mine = line.then(async () => {
+    if (!wanted(job.id)) return
     const made = await withFile(editFile.image(step.id), (url) => make(url, step))
-    await addStep(photo.id, step, { ...made, name })
-  }).catch((error) => { toast.error(t('{name}失败：{reason}', { name, reason: error instanceof Error ? error.message : String(error) })) })
+    if (wanted(job.id)) await addStep(photo.id, step, { ...made, name })
+  }).catch((error) => { if (wanted(job.id)) toast.error(t('{name}失败：{reason}', { name, reason: error instanceof Error ? error.message : String(error) })) })
     .finally(() => setJobs(jobs.filter(({ id }) => id !== job.id)))
   line = mine
   return mine
@@ -178,6 +200,9 @@ export function runEdit(photo: EditPhoto, name: string, make: (url: string, step
 
 /** The person in the photo, needed to keep them. */
 export async function personOf(config: ApiConfig, step: EditStep) { return (await cutOf(config, step))?.mask ?? null }
+
+/** Only looks for the person when ComfyUI can; otherwise what is known. */
+export const outlineOf = async (config: ApiConfig, step: EditStep, ready: boolean) => (ready ? personOf(config, step) : (await readCut(step.cut))?.mask ?? null)
 
 export const DEFAULT_LIGHT_SHARE = 80
 export const changePlace = (config: ApiConfig, photo: EditPhoto, plan: SwapPlan, name: string, scene?: SceneItem) => runEdit(photo, name, async (url, step) => {
@@ -199,14 +224,49 @@ export const tunePlace = (photoId: string, step: EditStep, light: number) => tra
   await patchPhoto(photoId, (photo) => ({ ...photo, steps: photo.steps.map((item) => (item.id === step.id && item.place ? { ...item, place: { ...item.place, light }, version: item.version + 1 } : item)) }))
 }, (reason) => t('更换背景失败：{reason}', { reason }))
 
-export async function downloadStep(photo: EditPhoto, step: EditStep) {
-  const blob = await idbRead<Blob>(editFile.image(step.id))
-  if (!blob) { toast.error(t('图片读取失败')); return }
+const fileName = (photo: EditPhoto, step: EditStep) => `${photo.name} ${step.id === photo.id ? '' : step.name}`.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'photo'
+const ending = (blob: Blob) => (blob.type === 'image/png' ? 'png' : 'jpg')
+function save(blob: Blob, name: string) {
   const link = document.createElement('a')
   link.href = URL.createObjectURL(blob)
-  link.download = `${`${photo.name} ${step.id === photo.id ? '' : step.name}`.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'photo'}.${blob.type === 'image/png' ? 'png' : 'jpg'}`
+  link.download = name
   link.click()
   setTimeout(() => URL.revokeObjectURL(link.href), 60_000)
+}
+async function asPng(blob: Blob): Promise<Blob> {
+  if (blob.type === 'image/png') return blob
+  const image = await createImageBitmap(blob), canvas = new OffscreenCanvas(image.width, image.height)
+  canvas.getContext('2d')!.drawImage(image, 0, 0)
+  image.close()
+  return canvas.convertToBlob({ type: 'image/png' })
+}
+
+export async function downloadStep(photo: EditPhoto, step: EditStep, png = false) {
+  const found = await idbRead<Blob>(editFile.image(step.id))
+  if (!found) { toast.error(t('图片读取失败')); return }
+  const blob = png ? await asPng(found) : found
+  save(blob, `${fileName(photo, step)}.${ending(blob)}`)
+}
+/** The open step of every photo in one file. */
+export async function downloadAll(photos: EditPhoto[]) {
+  const { zipFiles } = await import('@/lib/zip'), used = new Set<string>(), files: { name: string; blob: Blob; date: Date }[] = []
+  for (const photo of photos) {
+    const step = stepOf(photo), blob = await idbRead<Blob>(editFile.image(step.id))
+    if (!blob) continue
+    let name = fileName(photo, step)
+    for (let n = 2; used.has(name); n++) name = `${fileName(photo, step)} ${n}`
+    used.add(name)
+    files.push({ name: `${name}.${ending(blob)}`, blob, date: new Date() })
+  }
+  if (files.length) save(await zipFiles(files), 'photos.zip')
+}
+export async function copyStep(step: EditStep) {
+  try {
+    // Safari only allows this while the click is handled, so the picture may follow later.
+    const png = idbRead<Blob>(editFile.image(step.id)).then((blob) => { if (!blob) throw new Error(t('图片读取失败')); return asPng(blob) })
+    await navigator.clipboard.write([new ClipboardItem({ 'image/png': png })])
+    toast.success(t('图片已复制'))
+  } catch { toast.error(t('无法复制图片。')) }
 }
 
 // --- From the first version ------------------------------------------------------------------------------------

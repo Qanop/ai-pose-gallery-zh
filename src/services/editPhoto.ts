@@ -1,5 +1,5 @@
 // The tools of the photo editor that need ComfyUI, and those that work with every pixel of the photo.
-import { anglePrompt, COVER, blendPrompt, EXTEND_PROMPT, fixPrompt, type FixKind, magicPrompt, OBJECT_SCREEN, posePrompt, SHARPEN_PROMPT } from '@/lib/editPrompts'
+import { anglePrompt, COVER, blendPrompt, EXTEND_PROMPT, fixPrompt, type FixKind, magicPrompt, OBJECT_SCREEN, placedMagicPrompt, posePrompt, SHARPEN_PROMPT } from '@/lib/editPrompts'
 import { blendMasked, type Box, cutBox, followColors, maskIn, partBox, pastePart, softBorder } from '@/lib/editPicture'
 import { surfaceWorkflow } from '@/lib/lightSetup'
 import { ROOM_LOADER } from '@/lib/room'
@@ -48,6 +48,20 @@ export async function addMagic(config: ApiConfig, url: string, words: string, ke
   const photo = await pixels(url)
   const drawn = await read(await edit(config, await smaller(photo), magicPrompt(words), true), photo.width, photo.height)
   return toPhoto(keep ? restorePerson(photo, drawn, front ? withoutFeet(keep) : keep, 0.9) : drawn)
+}
+
+/** How far flames and light may reach beyond the paint, as a share of the long side. */
+const REACH = 0.05
+/** The effect only where it was painted. With `keep` the person stays in front of it. */
+export async function placeMagic(config: ApiConfig, url: string, words: string, where: Mask, keep: Mask | null): Promise<Blob> {
+  const photo = await pixels(url), { width, height } = photo
+  const paint = resizeMask(where, width, height), person = keep && resizeMask(keep, width, height)
+  const marked = { data: new Uint8ClampedArray(photo.data), width, height }
+  for (let i = 0; i < width * height; i++) if (paint.data[i] > 0.5 && !(person && person.data[i] > 0.4)) for (let k = 0; k < 3; k++) marked.data[i * 4 + k] = COVER[k]
+  const drawn = await read(await edit(config, await smaller(marked), placedMagicPrompt(words), true), width, height)
+  const wide = blurMask(paint, Math.max(width, height) * REACH)
+  const stays = { width, height, data: wide.data.map((v, i) => Math.max(1 - Math.min(1, v * 5), person ? person.data[i] : 0)) }
+  return toPhoto(restorePerson(photo, drawn, stays, 0.9))
 }
 
 /** The person is drawn again here, so the result needs a look at face and hands. */

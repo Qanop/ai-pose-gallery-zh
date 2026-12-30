@@ -21,8 +21,8 @@ function RootLayout() {
         <AppSidebar />
         <SidebarInset>
           <AppHeader />
-          <main className="@container/main flex min-w-0 flex-1 flex-col px-4 pt-4 pb-10 sm:px-6 md:px-8">
-            <div className="mx-auto flex min-w-0 w-full max-w-7xl flex-1 flex-col gap-4 md:gap-6">
+          <main className="@container/main flex min-w-0 flex-1 flex-col px-4 pt-4 pb-10 sm:px-6 md:px-8 has-[.photo-editor]:p-2 md:has-[.photo-editor]:p-3">
+            <div className="mx-auto flex min-w-0 w-full max-w-7xl flex-1 has-[.photo-editor]:max-w-none flex-col gap-4 md:gap-6">
               <Outlet />
             </div>
             <RecipeDock />

@@ -10,6 +10,8 @@ import type { MaskPad } from './maskPad'
 export interface ToolProps {
   config: ApiConfig
   photo: EditPhoto
+  /** All open photos, for the same edit on each. */
+  photos: EditPhoto[]
   step: EditStep
   /** The picture of the step. */
   url: string

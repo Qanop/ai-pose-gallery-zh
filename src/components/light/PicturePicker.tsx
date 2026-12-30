@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { poseName, t } from '@/i18n'
 import { idbRead } from '@/lib/idbStorage'
+import { cn } from '@/lib/utils'
 import { type Shot, shotImageKey } from '@/lib/photoshoot'
 import { useMyScenes, usePhotoshoot, useShotImage } from '@/store/photoshootStore'
 import { blobToDataUrl } from '@/services/aiGenerator'
@@ -26,7 +27,7 @@ function Tile({ name, url, onPick }: { name: string; url: string; onPick: () => 
 const SHOWN = 40
 
 /** Burst shots and backgrounds that are in this browser already. */
-export function PicturePicker({ onPick }: { onPick: (picture: PickedPicture) => void }) {
+export function PicturePicker({ dark, onPick }: { /** For the photo editor, which is always dark. */ dark?: boolean; onPick: (picture: PickedPicture) => void }) {
   const [open, setOpen] = useState(false)
   const { state: { shots, sets } } = usePhotoshoot()
   const { state: scenes } = useMyScenes()
@@ -42,7 +43,7 @@ export function PicturePicker({ onPick }: { onPick: (picture: PickedPicture) => 
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}><ImagesIcon />{t('从成片或背景库选择')}</Button>
       <Dialog open={open} onOpenChange={setOpen}>
-        <DialogContent className="max-h-[85dvh] overflow-y-auto sm:max-w-2xl">
+        <DialogContent className={cn('max-h-[85dvh] overflow-y-auto sm:max-w-2xl', dark && 'dark bg-popover text-popover-foreground')}>
           <DialogHeader>
             <DialogTitle>{t('从成片或背景库选择')}</DialogTitle>
             <DialogDescription>{t('连拍的成片在前，背景库在后。')}</DialogDescription>

@@ -3,7 +3,6 @@ import { ImageIcon, ImagesIcon, RotateCcwIcon, SunIcon, TextCursorInputIcon } fr
 import { useEffect, useMemo, useState } from 'react'
 import { Field } from '@/components/common/FormSection'
 import { PickTile } from '@/components/common/PickTile'
-import { Slider } from '@/components/common/Slider'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { t } from '@/i18n'
@@ -13,6 +12,7 @@ import { type Adjust, NO_ADJUST, PLACE_CHANGES, PLACE_IDEAS } from '@/lib/swapPl
 import type { MeasuredPlace } from '@/services/swapPlace'
 import { changePlace, patchEditor, updateEditor, useEditor } from '@/store/editorStore'
 import { useMyScenes } from '@/store/photoshootStore'
+import { Bar } from './Bar'
 import { currentPlan } from './currentPlan'
 import { LoraFold } from './LoraFold'
 import { Apply, Chips, Heading, Panel, Tabs, Wait } from './parts'
@@ -84,7 +84,7 @@ export function PlaceTool({ config, photo, url, cut, ready, setPreview, setMode,
   )
   return (
     <Panel title={t('更换背景')} hint={t('光线与影子会随新环境调整。')}
-      action={<><Apply label={t('更换背景')} ai reason={missing} onClick={() => make(false)} />{state.photos.length > 1 && chosen && ready && <Button size="sm" variant="ghost" className="w-full" onClick={() => make(true)}>{t('用于全部 {n} 张照片', { n: state.photos.length })}</Button>}</>}>
+      action={<Apply label={t('更换背景')} ai reason={missing} all={{ count: state.photos.length, onClick: () => make(true) }} onClick={() => make(false)} />}>
       <Tabs label={t('新的环境')} options={SOURCES} value={state.from} onPick={(from) => void patchEditor({ from })} />
       <p className="text-sm text-muted-foreground">{t(HINTS[state.from])}</p>
       {state.from === 'scene' && (
@@ -100,7 +100,7 @@ export function PlaceTool({ config, photo, url, cut, ready, setPreview, setMode,
               {now?.failed ? <p className="text-sm text-amber-700 dark:text-amber-400">{t('预览失败：{reason}', { reason: now.failed })}</p> : !now?.place ? <Wait>{t('正在测量空间…')}</Wait> : cut && (
                 <>
                   <p className="mb-2 text-xs text-muted-foreground">{flat ? t('无法计算这个背景的视角，请手动移动与缩放。') : cut.view!.measured ? t('背景已按照片的相机高度、俯角与距离调整。模糊处会在生成时补全。') : t('照片里看不到地面，相机高度是估计值。如果透视不对，请调整下面的滑块。')} {t('也可以直接在照片上拖动背景，滚轮改变远近。')}</p>
-                  {sliders().filter((slider) => !flat || slider.flat).map(({ key, label, min, max, step, text }) => <Slider key={key} label={label} value={adjust[key]} min={min} max={max} step={step} text={text(adjust[key])} onChange={(value) => void patchEditor({ adjust: { ...adjust, [key]: value } })} />)}
+                  {sliders().filter((slider) => !flat || slider.flat).map(({ key, label, min, max, step, text }) => <Bar key={key} label={label} value={adjust[key]} min={min} max={max} step={step} text={text(adjust[key])} onChange={(value) => void patchEditor({ adjust: { ...adjust, [key]: value } })} />)}
                   {Object.values(adjust).some(Boolean) && <Button size="sm" variant="ghost" onClick={() => void patchEditor({ adjust: NO_ADJUST })}><RotateCcwIcon />{t('恢复计算值')}</Button>}
                 </>
               )}

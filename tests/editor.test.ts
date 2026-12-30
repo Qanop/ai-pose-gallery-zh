@@ -1,9 +1,9 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blendMasked, cutBox, followColors, maskIn, partBox, pastePart, softBorder } from '../src/lib/editPicture'
-import { fixPrompt, MAGIC_IDEAS, magicPrompt } from '../src/lib/editPrompts'
+import { fixPrompt, MAGIC_IDEAS, magicPrompt, placedMagicPrompt } from '../src/lib/editPrompts'
 import { type EditPhoto, type EditStep, redoTo, stepOf, undoTo, unused, withoutStep, withStep } from '../src/lib/editSteps'
-import { EFFECT_LOOKS, EFFECTS, newEffect, scatter } from '../src/lib/effects'
+import { EFFECT_LOOKS, EFFECTS, gather, IN_FRONT, newEffect, scatter } from '../src/lib/effects'
 import { frameBox } from '../src/lib/frame'
 import type { Pixels } from '../src/lib/roomCamera'
 import { angledCamera, fovOf, lensFrame, lensOf, type PhotoSpace, SAME_ANGLE, type ShootAngle } from '../src/lib/shootAngle'
@@ -161,4 +161,24 @@ test('only another lens is a cut of the photo, and the person stays in it', () =
   assert.equal(lensFrame(space, angle({ lens: 70, turn: 5 }), 200, 300), null)
   assert.equal(lensFrame(space, angle({ lens: 70, follow: true }), 200, 300), null)
   assert.ok(lensFrame(space, angle({ lens: 70, lift: 0.2 }), 200, 300)!.y < near.y, 'looks further up')
+})
+
+test('pieces of an effect move into the painted cells', () => {
+  const grid = 10, bits = scatter(newEffect('snow')).map((bit) => ({ ...bit, near: 0 }))
+  const cells = new Uint8Array(100), person = new Uint8Array(100)
+  for (const i of [22, 23, 32, 33]) cells[i] = 1
+  person[33] = 1
+  const placed = gather(bits, cells, grid, person, 1), cellOf = ({ x, y }: { x: number; y: number }) => Math.floor(y * grid) * grid + Math.floor(x * grid)
+  assert.ok(placed.length > bits.length * 0.04 && placed.length < bits.length, 'fewer than for the whole photo, more than its share')
+  assert.ok(placed.every((bit) => cells[cellOf(bit)] === 1))
+  assert.ok(placed.every((bit) => (cellOf(bit) === 33) === (bit.near >= IN_FRONT)), 'in front of the person only where they were painted')
+  assert.deepEqual(gather(bits, cells, grid, person, 1), placed)
+  assert.deepEqual(gather(bits, new Uint8Array(100), grid, null, 1), [])
+})
+
+test('a painted effect is described alone, without a place around the person', () => {
+  for (const { label, here } of MAGIC_IDEAS) { assert.ok(here, label); assert.doesNotMatch(here!, /person|behind|around/) }
+  const prompt = placedMagicPrompt(MAGIC_IDEAS[2].here!)
+  assert.match(prompt, /magenta shape/)
+  assert.match(prompt, /People stay dressed/)
 })

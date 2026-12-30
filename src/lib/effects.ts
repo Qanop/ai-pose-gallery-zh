@@ -85,7 +85,7 @@ function awayFromHead(person: HTMLCanvasElement): (bit: Bit) => boolean {
 }
 
 /** `person` has the outline of the person as alpha. */
-export function drawEffects(photo: HTMLCanvasElement, person: HTMLCanvasElement | null, effects: Effect[]): HTMLCanvasElement {
+export function drawEffects(photo: HTMLCanvasElement, person: HTMLCanvasElement | null, effects: Effect[], placed: (bits: Bit[]) => Bit[] = (bits) => bits, onFace = false): HTMLCanvasElement {
   const { width, height } = photo, long = Math.max(width, height)
   const out = make(width, height), to = pen(out)
   const all = effects.filter((effect) => effect.amount > 0)
@@ -136,13 +136,13 @@ export function drawEffects(photo: HTMLCanvasElement, person: HTMLCanvasElement 
     p.drawImage(person, 0, 0, width, height); p.globalCompositeOperation = 'source-in'; p.fillStyle = aura.color; p.fillRect(0, 0, width, height)
     for (const [radius, power] of [[0.007, 0.35], [0.026, 0.7], [0.075, 1]]) { const soft = soften(shape, long * radius * (0.4 + aura.size / 60)); veil((aura.amount / 70) * power, 'screen', () => { to.drawImage(soft, 0, 0); if (aura.amount > 70) to.drawImage(soft, 0, 0) }) }
   }
-  const bits = all.filter(({ id }) => id === 'snow' || id === 'petals' || id === 'sparks' || id === 'bokeh').map((effect) => ({ effect, list: scatter(effect) }))
+  const bits = all.filter(({ id }) => id === 'snow' || id === 'petals' || id === 'sparks' || id === 'bokeh').map((effect) => ({ effect, list: placed(scatter(effect)) }))
   for (const { effect, list } of bits) drawBits(to, effect, person ? list.filter(({ near }) => near < IN_FRONT) : list, long, width, height)
   if (person && (blur || dim || haze || rays || aura || bits.length)) {
     to.drawImage(own, 0, 0)
     // A little of the light reaches the edge of the person.
     for (const effect of [aura, rays]) if (effect) veil(effect.amount / 900, 'screen', () => { to.fillStyle = effect.color; to.fillRect(0, 0, width, height) })
-    const free = awayFromHead(person)
+    const free = onFace ? () => true : awayFromHead(person)
     for (const { effect, list } of bits) drawBits(to, effect, list.filter((bit) => bit.near >= IN_FRONT && free(bit)), long, width, height)
   }
   const glow = find('glow')
@@ -213,4 +213,42 @@ function petal(color: string, sharp: number): HTMLCanvasElement {
   p.fillStyle = g; p.beginPath(); p.moveTo(64, 14); p.bezierCurveTo(118, 22, 112, 92, 66, 114); p.bezierCurveTo(20, 96, 12, 34, 64, 14); p.fill()
   p.globalCompositeOperation = 'source-atop'; p.strokeStyle = 'rgba(0,0,0,.14)'; p.lineWidth = 3; p.beginPath(); p.moveTo(64, 20); p.quadraticCurveTo(74, 64, 66, 110); p.stroke()
   return soften(canvas, 1 + (1 - sharp) * (sharp < 0.3 ? 11 : 2))
+}
+
+/** These fall as single pieces; everything else lies over the picture. */
+const PIECES: readonly EffectId[] = ['snow', 'petals', 'sparks', 'bokeh']
+const GRID = 96
+const read = (canvas: HTMLCanvasElement) => {
+  const small = make(GRID, GRID), p = small.getContext('2d', { willReadFrequently: true })!
+  p.drawImage(canvas, 0, 0, GRID, GRID)
+  const { data } = p.getImageData(0, 0, GRID, GRID)
+  return Uint8Array.from({ length: GRID * GRID }, (_, i) => (data[i * 4 + 3] > 110 ? 1 : 0))
+}
+
+/** Pieces move into the painted cells. A small area gets fewer of them, but more than its share, or it would look empty. */
+export function gather(bits: Bit[], cells: Uint8Array, grid: number, person: Uint8Array | null, seed: number): Bit[] {
+  const inside = [...cells.keys()].filter((i) => cells[i]), next = random(seed + 17)
+  if (!inside.length) return []
+  return bits.slice(0, Math.ceil(bits.length * Math.sqrt(inside.length / cells.length))).map((bit) => {
+    const cell = inside[Math.floor(next() * inside.length)]
+    // Whoever paints on the person wants to see it there.
+    return { ...bit, x: ((cell % grid) + next()) / grid, y: (Math.floor(cell / grid) + next()) / grid, near: person?.[cell] ? Math.max(bit.near, IN_FRONT) : bit.near }
+  })
+}
+
+/** The effects only where `area` is painted, or everywhere else. */
+export function drawEffectsIn(photo: HTMLCanvasElement, person: HTMLCanvasElement | null, effects: Effect[], area: HTMLCanvasElement, outside: boolean): HTMLCanvasElement {
+  const { width, height } = photo, long = Math.max(width, height)
+  const shape = make(width, height), s = pen(shape)
+  s.drawImage(area, 0, 0, width, height)
+  const veils = drawEffects(photo, person, effects.filter(({ id }) => !PIECES.includes(id))), v = pen(veils)
+  v.globalCompositeOperation = outside ? 'destination-out' : 'destination-in'
+  v.drawImage(soften(shape, long * 0.012), 0, 0)
+  const base = make(width, height), b = pen(base)
+  b.drawImage(photo, 0, 0); b.drawImage(veils, 0, 0)
+  const pieces = effects.filter(({ id }) => PIECES.includes(id))
+  if (!pieces.length) return base
+  const cells = read(area), body = person && read(person)
+  const free = ({ x, y }: Bit) => !cells[Math.min(GRID - 1, Math.max(0, Math.floor(y * GRID))) * GRID + Math.min(GRID - 1, Math.max(0, Math.floor(x * GRID)))]
+  return drawEffects(base, person, pieces, (bits) => (outside ? bits.filter(free) : gather(bits, cells, GRID, body, pieces[0].seed)), !outside)
 }
