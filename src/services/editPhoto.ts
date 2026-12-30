@@ -1,6 +1,7 @@
 // The tools of the photo editor that need ComfyUI, and those that work with every pixel of the photo.
-import { anglePrompt, COVER, blendPrompt, EXTEND_PROMPT, fixPrompt, type FixKind, magicPrompt, OBJECT_SCREEN, placedMagicPrompt, posePrompt, SHARPEN_PROMPT } from '@/lib/editPrompts'
+import { anglePrompt, COVER, blendPrompt, emptyPrompt, EXTEND_PROMPT, fixPrompt, type FixKind, magicPrompt, OBJECT_SCREEN, placedMagicPrompt, posePrompt, settlePrompt, SHARPEN_PROMPT } from '@/lib/editPrompts'
 import { blendMasked, type Box, cutBox, followColors, maskIn, partBox, pastePart, softBorder } from '@/lib/editPicture'
+import { coverOf, type Depths, enclosed, type Ground, type Home, homeOf, readGround } from '@/lib/moveObject'
 import { surfaceWorkflow } from '@/lib/lightSetup'
 import { ROOM_LOADER } from '@/lib/room'
 import { fillGaps, type Pixels } from '@/lib/roomCamera'
@@ -122,6 +123,75 @@ export async function blendObject(config: ApiConfig, montage: Pixels, object: Ma
   const box = partBox(mask, montage.width, montage.height) ?? whole(montage)
   const drawn = await read(await edit(config, await smaller(cutBox(montage, box)), blendPrompt(words)), box.width, box.height)
   return toPhoto(pastePart(montage, drawn, box, mask))
+}
+
+// --- Moving things ---------------------------------------------------------------------------------------------
+
+/** Something without its background, cut to its size, and the photo without it. */
+export interface Lift { object: Blob; /** The photo without it. */ plate: Blob; home: Home; person: boolean; /** Undefined until the plate was measured. */ ground?: Ground | null; depths?: Depths; /** What was painted to be in front. */ paint?: { data: Uint8Array; width: number; height: number } }
+
+const pasteColor = ({ data, width, height }: Pixels, mask: Mask): Pixels => {
+  const out = new Uint8ClampedArray(data), cover = resizeMask(mask, width, height).data
+  for (let i = 0; i < cover.length; i++) if (cover[i] > 0.15) for (let k = 0; k < 3; k++) out[i * 4 + k] = COVER[k]
+  return { data: out, width, height }
+}
+const wider = (mask: Mask, share: number): Mask => blurMask({ ...mask, data: Float32Array.from(mask.data, (v) => (v > 0.2 ? 1 : 0)) }, Math.max(mask.width, mask.height) * share)
+
+/** The precise outline of what was painted roughly. */
+async function outlineIn(config: ApiConfig, photo: Pixels, paint: Mask): Promise<Mask> {
+  const { width, height } = photo, painted = wider(enclosed(paint), 0.025), found = homeOf({ ...painted, data: painted.data.map((v) => (v > 0.1 ? 1 : 0)) })
+  if (!found) throw new Error('Nothing painted')
+  const x = Math.floor(found.x * width), y = Math.floor(found.y * height)
+  const box = { x, y, width: Math.min(width - x, Math.ceil(found.width * width)), height: Math.min(height - y, Math.ceil(found.height * height)) }
+  const part = cutBox(photo, box), small = await smaller(part), screen = screenFor(small)
+  const answer = readScreen(await read(await edit(config, small, OBJECT_SCREEN(SCREEN_NAMES[screen]))), screen)
+  const inside = maskIn(painted, box, width, height).data, exact = answer && resizeMask(answer, box.width, box.height).data
+  const data = new Float32Array(width * height)
+  // Without a clear answer the painted shape itself is taken.
+  const shape = exact ? inside : maskIn(wider(paint, 0.008), box, width, height).data
+  for (let i = 0; i < inside.length; i++) data[(Math.floor(i / box.width) + y) * width + (i % box.width) + x] = Math.min(1, shape[i] * 3) * (exact ? exact[i] : 1)
+  return { data, width, height }
+}
+
+/** How far its shadow is looked for, as a share of its height. */
+const SHADE = 0.45
+/** Takes the person or what was painted out of the photo and draws the place behind it. */
+export async function liftOut(config: ApiConfig, url: string, what: { person: Mask } | { paint: Mask }): Promise<Lift> {
+  const photo = await pixels(url), { width, height } = photo, person = 'person' in what
+  const mask = person ? resizeMask(what.person, width, height) : await outlineIn(config, photo, what.paint), home = homeOf(mask)
+  if (!home) throw new Error('No object found')
+  const sent = await smaller(photo), hidden = blurMask(coverOf(resizeMask(mask, sent.width, sent.height), person ? 0.03 : 0.015), 2)
+  const drawn = await read(await edit(config, pasteColor(sent, hidden), emptyPrompt(person)), sent.width, sent.height)
+  const around = wider(hidden, 0.02).data, fresh = followColors(drawn, sent, Uint8Array.from(around, (v) => (v < 0.02 ? 1 : 0)))
+  // The photo stays, except where the thing was and where its shadow disappeared next to it.
+  const changed = new Float32Array(around.length)
+  for (let i = 0; i < changed.length; i++) changed[i] = Math.hypot(...[0, 1, 2].map((k) => fresh.data[i * 4 + k] - sent.data[i * 4 + k]))
+  const calm = blurMask({ data: changed, width: sent.width, height: sent.height }, Math.max(sent.width, sent.height) * 0.006).data
+  const reach = blurMask({ ...hidden, data: Float32Array.from(hidden.data, (v) => (v > 0.15 ? 1 : 0)) }, home.height * sent.height * SHADE).data
+  const take = blurMask({ data: Float32Array.from(calm, (v, i) => (hidden.data[i] > 0.1 || (v > 9 && reach[i] > 0.01) ? 1 : 0)), width: sent.width, height: sent.height }, Math.max(sent.width, sent.height) * 0.004)
+  const plate = blendMasked(photo, await sized(fresh, width, height), { ...take, data: take.data.map((v, i) => Math.max(Math.min(1, v * 1.6), hidden.data[i] > 0.1 ? 1 : 0)) })
+  const own = cleanEdge(photo, mask.data)
+  for (let i = 0; i < mask.data.length; i++) own[i * 4 + 3] = mask.data[i] * 255
+  const box = { x: Math.round(home.x * width), y: Math.round(home.y * height), width: Math.round(home.width * width), height: Math.round(home.height * height) }
+  return { object: await toPng(cutBox({ data: own, width, height }, box)), plate: await toPhoto(plate), home, person }
+}
+
+/** Floor and distances of the place, to know what is nearer. */
+export async function measurePlate(config: ApiConfig, plate: string): Promise<{ ground: Ground | null; depths: Depths }> {
+  const photo = await pixels(plate, SENT)
+  return readGround(await readScene(config, await uploadToComfy(config, toUrl(photo), 'studio_move')), photo.width, photo.height)
+}
+
+/** `montage` shows it in its new place, `cover` where it is visible. It keeps its pixels and gets the light and a shadow. */
+export async function settleObject(config: ApiConfig, montage: Pixels, cover: Mask, person: boolean, words: string): Promise<Blob> {
+  const { width, height } = montage, home = homeOf(cover)
+  if (!home) return toPhoto(montage)
+  const drawn = await read(await edit(config, await smaller(montage), settlePrompt(person, words), true), width, height)
+  const scale = Math.min(1, 512 / Math.max(width, height)), [w, h] = [Math.round(width * scale), Math.round(height * scale)]
+  const near = blurMask(wider(resizeMask(cover, w, h), 0.01), Math.max(home.width * w, home.height * h) * 0.22), full = resizeMask(near, width, height).data
+  const fresh = followColors(drawn, montage, Uint8Array.from(full, (v) => (v < 0.02 ? 1 : 0)))
+  const lit = restorePerson(montage, fresh, cover, 0.6)
+  return toPhoto(blendMasked(montage, lit, { width, height, data: Float32Array.from(full, (v, i) => Math.max(cover.data[i], Math.min(1, v * 6))) }))
 }
 
 // --- Frame -----------------------------------------------------------------------------------------------------

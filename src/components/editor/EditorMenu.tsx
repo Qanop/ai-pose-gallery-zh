@@ -10,7 +10,7 @@ import type { ApiConfig } from '@/types/gallery'
 import { COMMAND, isTyping } from './keys'
 
 const KEYS: readonly { label: string; keys: string[] }[] = [
-  { label: '切换工具', keys: ['1', '-', '9'] },
+  { label: '切换工具', keys: ['1', '-', '9', 'M'] },
   { label: '撤销，重做', keys: [`${COMMAND}Z`, `${COMMAND}⇧Z`] },
   { label: '应用当前工具', keys: [`${COMMAND}↵`] },
   { label: '按住显示原照片', keys: ['\\'] },

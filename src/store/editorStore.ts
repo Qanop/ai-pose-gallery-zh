@@ -4,15 +4,18 @@ import { t } from '@/i18n'
 import { type EditPhoto, type EditStep, type StepKind, stepOf, unused, withoutStep, withStep } from '@/lib/editSteps'
 import { idbDelete, idbRead, idbWrite } from '@/lib/idbStorage'
 import { toast } from '@/lib/notifications'
+import type { Spot } from '@/lib/moveObject'
 import type { SceneItem } from '@/lib/photoshoot'
 import type { PhotoView } from '@/lib/swapCamera'
+import type { Mask } from '@/lib/swapPicture'
 import { type Adjust, NO_ADJUST, type SwapPlan } from '@/lib/swapPlan'
+import type { Lift } from '@/services/editPhoto'
 import type { CutPhoto } from '@/services/swapPlace'
 import type { ApiConfig } from '@/types/gallery'
 import { createPersistedStore } from './persistedStore'
 import { track } from './spaceWork'
 
-export type Tool = 'place' | 'fix' | 'light' | 'effects' | 'object' | 'adjust' | 'pose' | 'angle' | 'frame'
+export type Tool = 'place' | 'fix' | 'light' | 'effects' | 'object' | 'adjust' | 'pose' | 'angle' | 'frame' | 'move'
 export interface PlaceChoice {
   from: SwapPlan['from']
   sceneId?: string
@@ -34,8 +37,8 @@ const patchPhoto = (id: string, change: (photo: EditPhoto) => EditPhoto) => upda
 export const activePhoto = (state: EditorState) => state.photos.find(({ id }) => id === state.active) ?? state.photos[0]
 export const openStep = (photoId: string, stepId: string) => patchPhoto(photoId, (photo) => ({ ...photo, current: stepId }))
 
-export const editFile = { image: (step: string) => `edit_image_${step}`, thumb: (step: string) => `edit_thumb_${step}`, drawn: (step: string) => `edit_drawn_${step}`, cut: (name: string) => `edit_cut_${name}`, surfaces: (name: string) => `edit_surfaces_${name}` }
-export const editWork = { cut: (name: string) => `edit:cut:${name}`, surfaces: (name: string) => `edit:surfaces:${name}`, tune: (step: string) => `edit:tune:${step}` }
+export const editFile = { image: (step: string) => `edit_image_${step}`, thumb: (step: string) => `edit_thumb_${step}`, drawn: (step: string) => `edit_drawn_${step}`, cut: (name: string) => `edit_cut_${name}`, surfaces: (name: string) => `edit_surfaces_${name}`, lift: (name: string) => `edit_lift_${name}` }
+export const editWork = { cut: (name: string) => `edit:cut:${name}`, surfaces: (name: string) => `edit:surfaces:${name}`, tune: (step: string) => `edit:tune:${step}`, lift: (step: string) => `edit:lift:${step}`, ground: (name: string) => `edit:ground:${name}` }
 
 /** A saved picture. `version` reads it again after it changed. */
 export function useEditImage(key: string | undefined, version = 0): string {
@@ -104,16 +107,16 @@ export async function stepAsPhoto(config: ApiConfig, photo: EditPhoto, step: Edi
   await addPhoto(config, photo.name, blob)
 }
 
-interface NewStep { kind: StepKind; name: string; blob: Blob; /** The person is not where they were. */ moved?: boolean; /** The surfaces around the person are others. */ rebuilt?: boolean; place?: EditStep['place']; drawn?: Blob }
-export async function addStep(photoId: string, from: EditStep, { kind, name, blob, moved, rebuilt, place, drawn }: NewStep): Promise<void> {
+interface NewStep { kind: StepKind; name: string; blob: Blob; /** The person is not where they were. */ moved?: boolean; /** The surfaces around the person are others. */ rebuilt?: boolean; place?: EditStep['place']; drawn?: Blob; lift?: string; spot?: Spot }
+export async function addStep(photoId: string, from: EditStep, { kind, name, blob, moved, rebuilt, place, drawn, lift, spot }: NewStep): Promise<void> {
   const id = crypto.randomUUID()
   const size = await saveImage(id, blob)
   if (drawn) await idbWrite(editFile.drawn(id), drawn)
-  await patchPhoto(photoId, (photo) => withStep(photo, { id, kind, name, ...size, from: from.id, cut: moved ? id : from.cut, surfaces: moved || rebuilt ? id : from.surfaces, place, version: 0 }))
+  await patchPhoto(photoId, (photo) => withStep(photo, { id, kind, name, ...size, from: from.id, cut: moved ? id : from.cut, surfaces: moved || rebuilt ? id : from.surfaces, place, lift, spot, version: 0 }))
 }
 
 const filesOf = ({ id }: EditStep) => [editFile.image(id), editFile.thumb(id), editFile.drawn(id)]
-const sharedFiles = (before: EditPhoto, after?: EditPhoto) => [...unused(before, after, 'cut').map(editFile.cut), ...unused(before, after, 'surfaces').map(editFile.surfaces)]
+const sharedFiles = (before: EditPhoto, after?: EditPhoto) => [...unused(before, after, 'cut').map(editFile.cut), ...unused(before, after, 'surfaces').map(editFile.surfaces), ...unused(before, after, 'lift').map(editFile.lift)]
 
 export async function removePhoto(id: string) {
   const photo = editor.get().photos.find((item) => item.id === id)
@@ -168,6 +171,36 @@ export const findSurfaces = (config: ApiConfig, step: EditStep) => track([editWo
   const { readSurfaces } = await import('@/services/editPhoto')
   await idbWrite(editFile.surfaces(step.surfaces), await withFile(editFile.image(step.id), (url) => readSurfaces(config, url)))
 }), (reason) => t('光线准备失败：{reason}', { reason }))
+
+// --- Things that were picked up --------------------------------------------------------------------------------
+
+export const readLift = (name: string) => idbRead<Lift>(editFile.lift(name))
+export async function saveLift(lift: Lift): Promise<string> { const name = crypto.randomUUID(); await idbWrite(editFile.lift(name), lift); return name }
+export const changeLift = async (name: string, change: Partial<Lift>) => { const lift = await readLift(name); if (lift) await idbWrite(editFile.lift(name), { ...lift, ...change }) }
+
+/** Takes the person or the painted thing out of this step. The step itself does not change. */
+export const pickUp = (config: ApiConfig, photo: EditPhoto, step: EditStep, paint: Mask | null) => track([editWork.lift(step.id)], () => once(editWork.lift(step.id), async () => {
+  const person = paint ? null : await personOf(config, step)
+  if (!paint && !person) throw new Error(t('照片里没有找到人物'))
+  const { liftOut } = await import('@/services/editPhoto')
+  const name = await saveLift(await withFile(editFile.image(step.id), (url) => liftOut(config, url, paint ? { paint } : { person: person! })))
+  const old = step.lift
+  await patchPhoto(photo.id, (now) => ({ ...now, steps: now.steps.map((item) => (item.id === step.id ? { ...item, lift: name, spot: undefined } : item)) }))
+  if (old && !editor.get().photos.some((item) => item.steps.some(({ lift }) => lift === old))) await idbDelete([editFile.lift(old)]).catch(() => {})
+}), (reason) => t('拿起失败：{reason}', { reason }))
+/** Forgets what was picked up, to choose something else. */
+export async function putBack(photo: EditPhoto, step: EditStep) {
+  const { lift } = step
+  if (!lift) return
+  await patchPhoto(photo.id, (now) => ({ ...now, steps: now.steps.map((item) => (item.id === step.id ? { ...item, lift: undefined, spot: undefined } : item)) }))
+  if (!editor.get().photos.some((item) => item.steps.some((other) => other.lift === lift))) await idbDelete([editFile.lift(lift)]).catch(() => {})
+}
+export const measureLift = (config: ApiConfig, name: string) => track([editWork.ground(name)], () => once(editWork.ground(name), async () => {
+  const lift = await readLift(name)
+  if (!lift || lift.ground !== undefined) return
+  const { measurePlate } = await import('@/services/editPhoto')
+  await changeLift(name, await withUrl(lift.plate, (url) => measurePlate(config, url)))
+}), (reason) => t('空间测量失败：{reason}', { reason }))
 
 // --- Work ------------------------------------------------------------------------------------------------------
 

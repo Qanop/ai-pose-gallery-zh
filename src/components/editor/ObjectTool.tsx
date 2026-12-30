@@ -10,7 +10,8 @@ import { t } from '@/i18n'
 import { toast } from '@/lib/notifications'
 import { fromCanvas, maskCanvas, type Placed, placeObject, toCanvas } from '@/lib/pictureCanvas'
 import { cn } from '@/lib/utils'
-import { runEdit } from '@/store/editorStore'
+import { canFollow, type Home, type Spot, USUAL_GROUND } from '@/lib/moveObject'
+import { runEdit, saveLift } from '@/store/editorStore'
 import { spaceService } from '@/store/spaceWork'
 import { Apply, Heading, Panel, Percent } from './parts'
 import { PREVIEW, type ToolProps, usePixels, usePreview } from './tool'
@@ -61,13 +62,19 @@ export function ObjectTool({ config, photo, url, cut, ready, setPreview, setMode
   }
   const apply = () => {
     if (!item) return
-    const { image, name } = item, say = words.trim()
+    const { image, name, url: own } = item, say = words.trim()
     void runEdit(photo, [t('添加'), say || name].join(' · '), async (full) => {
       const { pixels } = await spaceService(), { toPhoto } = await import('@/services/swapPlace')
-      const { montage, cover } = placeObject(toCanvas(await pixels(full)), image, person, placed)
-      if (!blend || !ready) return { kind: 'object', blob: await toPhoto(fromCanvas(montage)), rebuilt: true }
+      const picture = await pixels(full), { montage, cover } = placeObject(toCanvas(picture), image, person, placed)
+      const w = (placed.size * Math.max(picture.width, picture.height) * Math.sqrt(image.width / image.height)) / picture.width, h = (w * picture.width * image.height) / image.width / picture.height
+      // Kept apart, so the Move tool can take it up again.
+      const home: Home = { x: placed.x - w / 2, y: placed.y - h / 2, width: w, height: h, cut: { left: false, right: false, bottom: false } }
+      const spot: Spot = { x: placed.x, foot: placed.y + h / 2, scale: 1, follow: canFollow(home, USUAL_GROUND), angle: placed.angle, flip: placed.flip, order: placed.behind ? 'depth' : 'front', alpha: placed.alpha }
+      const [object, plate] = await Promise.all([own, full].map((address) => fetch(address).then((response) => response.blob())))
+      const lift = await saveLift({ object, plate, home, person: false })
+      if (!blend || !ready) return { kind: 'object', blob: await toPhoto(fromCanvas(montage)), rebuilt: true, lift, spot }
       const { blendObject } = await import('@/services/editPhoto')
-      return { kind: 'object', blob: await blendObject(config, fromCanvas(montage), cover, say, placed.behind ? cut?.mask ?? null : null), rebuilt: true }
+      return { kind: 'object', blob: await blendObject(config, fromCanvas(montage), cover, say, placed.behind ? cut?.mask ?? null : null), rebuilt: true, lift, spot }
     })
     setChosen(undefined)
   }

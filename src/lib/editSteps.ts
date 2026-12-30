@@ -1,7 +1,8 @@
 // Every change of a photo is a new picture. Nothing is lost: any earlier one can be opened again and changed in another way.
+import type { Spot } from '@/lib/moveObject'
 import type { SwapPlan } from '@/lib/swapPlan'
 
-export type StepKind = 'photo' | 'place' | 'fix' | 'light' | 'effects' | 'object' | 'adjust' | 'pose' | 'angle' | 'frame'
+export type StepKind = 'photo' | 'place' | 'fix' | 'light' | 'effects' | 'object' | 'adjust' | 'pose' | 'angle' | 'frame' | 'move'
 export interface EditStep {
   id: string
   kind: StepKind
@@ -16,6 +17,9 @@ export interface EditStep {
   surfaces: string
   /** A new place can be drawn again, and its light on the person can be changed later. */
   place?: { plan: SwapPlan; light: number; same: number }
+  /** Something that was picked up from this picture, or put down in it. It can be moved again. */
+  lift?: string
+  spot?: Spot
   /** Counts up when the picture was put together again. */
   version: number
 }
@@ -39,7 +43,7 @@ export function withoutStep(photo: EditPhoto, id: string): EditPhoto {
 }
 
 /** Shared files that no step needs any more. */
-export const unused = (before: EditPhoto, after: EditPhoto | undefined, key: 'cut' | 'surfaces') => {
+export const unused = (before: EditPhoto, after: EditPhoto | undefined, key: 'cut' | 'surfaces' | 'lift'): string[] => {
   const needed = new Set(after?.steps.map((step) => step[key]))
-  return [...new Set(before.steps.map((step) => step[key]))].filter((name) => !needed.has(name))
+  return [...new Set(before.steps.map((step) => step[key]))].filter((name) => name !== undefined && !needed.has(name)) as string[]
 }

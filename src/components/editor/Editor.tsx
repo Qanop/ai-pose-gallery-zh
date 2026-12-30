@@ -83,7 +83,7 @@ export function Editor({ config, state, photo, ready, notice }: { config: ApiCon
       else if (name === 'c' && !window.getSelection()?.toString()) { event.preventDefault(); void copyStep(step) }
       return
     }
-    const tool = TOOLS[Number(name) - 1]
+    const tool = TOOLS.find(({ key }) => key.toLowerCase() === name)
     if (tool) void patchEditor({ tool: tool.id })
     else if (name === 'f') setLarge(!large)
     else if (name === 'escape' && large) setLarge(false)
@@ -120,8 +120,8 @@ export function Editor({ config, state, photo, ready, notice }: { config: ApiCon
         </div>
         <div className="grid min-w-0 gap-2.5 @3xl:min-h-0 @3xl:flex-1 @3xl:grid-cols-[4.5rem_minmax(0,1fr)_20rem] @6xl:grid-cols-[4.5rem_minmax(0,1fr)_23rem]">
           <nav aria-label={t('工具')} className="scroll-quiet order-2 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-(--panel) p-1.5 @3xl:order-none @3xl:flex-col @3xl:self-start @3xl:overflow-y-auto @3xl:max-h-full">
-            {TOOLS.map(({ id, label, note, icon: Icon }, i) => (
-              <button key={id} type="button" aria-pressed={state.tool === id} title={`${t(note)} (${i + 1})`} onClick={() => void patchEditor({ tool: id })}
+            {TOOLS.map(({ id, label, note, icon: Icon, key: letter }) => (
+              <button key={id} type="button" aria-pressed={state.tool === id} title={`${t(note)} (${letter})`} onClick={() => void patchEditor({ tool: id })}
                 className={cn('flex min-h-14 min-w-[4.25rem] shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[0.6875rem] font-medium transition outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset @3xl:min-w-0', state.tool === id ? 'bg-primary/18 text-primary' : 'text-muted-foreground hover:bg-background hover:text-foreground')}>
                 <Icon className="size-5" strokeWidth={1.75} />{t(label)}
               </button>

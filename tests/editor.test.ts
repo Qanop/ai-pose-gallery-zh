@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blendMasked, cutBox, followColors, maskIn, partBox, pastePart, softBorder } from '../src/lib/editPicture'
-import { fixPrompt, MAGIC_IDEAS, magicPrompt, placedMagicPrompt } from '../src/lib/editPrompts'
+import { emptyPrompt, fixPrompt, MAGIC_IDEAS, magicPrompt, placedMagicPrompt, settlePrompt } from '../src/lib/editPrompts'
 import { type EditPhoto, type EditStep, redoTo, stepOf, undoTo, unused, withoutStep, withStep } from '../src/lib/editSteps'
 import { EFFECT_LOOKS, EFFECTS, gather, IN_FRONT, newEffect, scatter } from '../src/lib/effects'
 import { frameBox } from '../src/lib/frame'
+import { canFollow, coverOf, enclosed, goTo, type Ground, type Home, homeOf, inFront, metersAt, setFollow, settle, shift, sizeAt, startSpot } from '../src/lib/moveObject'
 import type { Pixels } from '../src/lib/roomCamera'
 import { angledCamera, fovOf, lensFrame, lensOf, type PhotoSpace, SAME_ANGLE, type ShootAngle } from '../src/lib/shootAngle'
 import { LAMP_PLACES, type Lamp, LIGHT_LOOKS, newLamp, NO_LIGHT, relight } from '../src/lib/studioLight'
@@ -181,4 +182,71 @@ test('a painted effect is described alone, without a place around the person', (
   const prompt = placedMagicPrompt(MAGIC_IDEAS[2].here!)
   assert.match(prompt, /magenta shape/)
   assert.match(prompt, /People stay dressed/)
+})
+
+const same = (a: number, b: number) => Math.abs(a - b) < 1e-6
+const ground: Ground = { horizon: 0.5, near: 1 }
+const standing: Home = { x: 0.4, y: 0.3, width: 0.2, height: 0.6, cut: { left: false, right: false, bottom: false } }
+
+test('what walks away over the floor gets smaller, twice as far is half the size', () => {
+  const spot = startSpot(standing, ground), far = goTo(standing, ground, { ...spot, x: 0.7 }, metersAt(ground, spot.foot) * 2)
+  assert.ok(same(sizeAt(standing, ground, spot), 1))
+  assert.ok(same(sizeAt(standing, ground, far), 0.5))
+  assert.equal(far.x, 0.7, 'towards the camera, never out of the picture')
+  assert.ok(shift(standing, ground, spot, 0, -2).foot > ground.horizon, 'never above the horizon')
+  assert.equal(metersAt(ground, 0.4), Infinity)
+  assert.equal(canFollow({ ...standing, height: 0.1 }, ground), false)
+})
+
+test('letting the size follow the distance changes nothing on the picture', () => {
+  const spot = goTo(standing, ground, { ...startSpot(standing, ground), scale: 1.4 }, 4), free = setFollow(standing, ground, spot, false)
+  assert.ok(same(sizeAt(standing, ground, free), sizeAt(standing, ground, spot)))
+  assert.ok(same(sizeAt(standing, ground, shift(standing, ground, free, 0, 0.1)), sizeAt(standing, ground, free)))
+  assert.ok(same(setFollow(standing, ground, free, true).scale, 1.4))
+})
+
+test('a side that the photo cuts off stays at the edge', () => {
+  const half: Home = { x: 0.3, y: 0.4, width: 0.4, height: 0.6, cut: { left: false, right: false, bottom: true } }
+  assert.equal(shift(half, ground, startSpot(half, ground), 0, -0.3).foot, 1)
+  const left: Home = { ...standing, x: 0, cut: { left: true, right: false, bottom: false } }, moved = shift(left, ground, startSpot(left, ground), 0.4, 0)
+  assert.ok(same(moved.x, 0.1))
+  assert.ok(settle(left, ground, { ...moved, flip: true }).x >= 0.9 - 1e-6, 'mirrored, it is the other edge')
+})
+
+test('only nearer things hide it', () => {
+  const depths = { data: Float32Array.from({ length: 256 }, (_, i) => (i % 16 < 8 ? 2 : Infinity)), width: 16, height: 16 }
+  assert.equal(inFront(depths, 2.1), null, 'what stands beside its feet does not')
+  const hidden = inFront(depths, 4)!, at = (x: number) => hidden.data[Math.floor(hidden.height / 2) * hidden.width + Math.floor(x * hidden.width)]
+  assert.equal(at(0.2), 1)
+  assert.equal(at(0.8), 0)
+})
+
+test('the box around a cut out thing knows which edges the photo cuts', () => {
+  const data = new Float32Array(10000)
+  for (let y = 50; y < 100; y++) for (let x = 20; x < 40; x++) data[y * 100 + x] = 1
+  assert.deepEqual(homeOf({ data, width: 100, height: 100 }), { x: 0.2, y: 0.5, width: 0.2, height: 0.5, cut: { left: false, right: false, bottom: true } })
+  assert.equal(homeOf({ data: new Float32Array(100), width: 10, height: 10 }), null)
+})
+
+test('moving keeps people dressed', () => {
+  for (const prompt of [emptyPrompt(true), emptyPrompt(false), settlePrompt(true, ''), settlePrompt(false, 'chair')]) assert.match(prompt, /People stay dressed\./)
+  assert.match(settlePrompt(false, 'chair'), /chair/)
+})
+
+test('a circle around a thing counts as painted over it', () => {
+  const data = new Float32Array(400), at = (x: number, y: number) => y * 20 + x
+  for (let i = 5; i <= 14; i++) data[at(i, 5)] = data[at(i, 14)] = data[at(5, i)] = data[at(14, i)] = 1
+  const { data: full } = enclosed({ data, width: 20, height: 20 })
+  assert.equal(full[at(10, 10)], 1)
+  assert.equal(full.reduce((sum, v) => sum + v, 0), 100)
+})
+
+test('what is drawn new covers all of the thing and the reflection below it', () => {
+  const size = 200, data = new Float32Array(size * size), at = (x: number, y: number) => y * size + x
+  for (let y = 60; y < 140; y++) for (let x = 90; x < 110; x++) data[at(x, y)] = 1
+  const cover = coverOf({ data, width: size, height: size }, 0.03).data
+  for (let i = 0; i < data.length; i++) if (data[i]) assert.equal(cover[i], 1)
+  assert.equal(cover[at(100, 150)], 1, 'below the feet')
+  assert.equal(cover[at(100, 45)], 0, 'not far above the head')
+  assert.equal(cover[at(130, 100)], 0)
 })

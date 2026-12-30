@@ -68,6 +68,15 @@ export const blendPrompt = (words: string) => `Image 1 is a photo montage: ${cle
 The object keeps its shape, position, size, colors and details. It gets the light, color temperature and sharpness of the photo, clean edges, and a natural contact shadow where it touches something.
 ${REST}\n${END}`
 
+/** Takes something out of the photo together with its shadow. The magenta shape covers it. */
+export const emptyPrompt = (person: boolean) => `A part of image 1 is covered by a flat magenta shape where ${person ? 'a person' : 'an object'} was. Remove the magenta and show the empty place behind it: the surroundings continue there with the same material, lines and texture. Also remove the shadow and the reflection of the ${person ? 'person on the ground. Nobody is in the photo' : 'object. Its place stays empty: nobody sits or stands there'}. Add no new object and no new person.
+Everything else stays exactly the same: same framing${person ? '' : ', people'}, objects, colors, light and sharpness. ${DRESSED}
+One realistic photo without magenta. No text.`
+
+export const settlePrompt = (person: boolean, words: string) => `Image 1 is a photo montage: ${person ? 'a person' : clean(words) || 'an object'} was cut out and pasted into the photo of a place. Make it one realistic photo.
+${person ? 'The person keeps exactly the same position, size, pose, face, hair, clothes and shoes. They get' : 'The object keeps exactly the same position, size, shape, colors and details. It gets'} the light, color temperature and sharpness of the place, clean edges, and a soft natural shadow on the ground close to where ${person ? 'they touch' : 'it touches'} it, with a faint reflection if the ground is wet or polished. What lies in front of ${person ? 'them' : 'it'} stays in front.
+The place and the framing stay exactly the same. ${DRESSED}\n${END}`
+
 export const EXTEND_PROMPT = `Image 1 is a damaged photo: some parts along its edges are lost and only blurry smears are left there. Draw the lost parts completely new, detailed and sharp, as the same place seen with a wider lens. Whatever touches a smear runs on straight into it: the same surfaces, lines, perspective, light and colors. No frame or border around the photo, nothing that would not be there. No other people.
 The sharp part stays exactly the same.
 One realistic photo, sharp up to all edges. No text.`
