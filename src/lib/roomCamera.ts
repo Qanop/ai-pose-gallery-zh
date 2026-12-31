@@ -102,7 +102,7 @@ export function redrawRoom({ positions, triangles }: RoomMesh, picture: Pixels, 
       copyPixel(picture, (ga * u[a] + gb * u[b] + gc * u[c]) / all, (ga * v[a] + gb * v[b] + gc * v[c]) / all, data, at)
     }
   }
-  if (moreFloor) layFloor({ data, width, height }, picture, positions, room, camera)
+  if (moreFloor) layFloor({ data, width, height }, closest, picture, positions, room, camera)
   return { data, width, height }
 }
 
@@ -118,47 +118,127 @@ function copyPixel(picture: Pixels, x: number, y: number, to: Uint8ClampedArray,
 
 /** Always between 0 and `length`. */
 const wrap = (value: number, length: number) => ((value % length) + length) % length
-/** How much of the visible floor is repeated, in meters. */
-const FLOOR_REPEAT = 1.2
-/** Boards do not go on across the edge of a repeat. This much stays empty on both sides, so the image model joins them. */
-const SEAM = 0.07
 const FLOOR_CELL = 8
+/** Meters. The floor this close to something that stands on it is not repeated. */
+const STANDS = 0.1
+/** Grid of the floor plan in which the repeat is looked for, in meters: across and along. */
+const PLAN = { x: 0.005, z: 0.02 }
+/** Meters. The repeat is compared with the floor over MATCH and laid over it more and more over FADE. */
+const MATCH = 0.3
+const FADE = 0.25
+/** How far the repeat may be moved, along and to the side. */
+const ALONG = [0.5, 1.4]
+const ASIDE = 0.3
+
+type FloorColor = (x: number, z: number, to: Uint8ClampedArray, at: number) => boolean
+/** The floor goes on in front of `edge` as it was `x` to the side and `z` further back. `gain` makes it as bright as there. */
+export interface FloorRepeat { x: number; z: number; gain: number[] }
+
+/**
+ * Boards and tiles only go on when the repeat is moved to where it looks like the floor that it continues. Otherwise
+ * the image model draws a line there, as if a second floor began.
+ */
+export function findRepeat(color: FloorColor, edge: number, half: number): FloorRepeat | null {
+  const columns = Math.floor((2 * half) / PLAN.x), rows = Math.floor((ALONG[1] + MATCH) / PLAN.z)
+  const rgb = new Uint8ClampedArray(4), plan = new Float32Array(columns * rows * 3), light = new Float32Array(columns * rows).fill(NaN)
+  for (let r = 0; r < rows; r++) for (let c = 0; c < columns; c++) {
+    if (!color(c * PLAN.x - half, edge - r * PLAN.z, rgb, 0)) continue
+    const at = r * columns + c
+    plan.set([rgb[0], rgb[1], rgb[2]], at * 3)
+    light[at] = rgb[0] + rgb[1] + rgb[2]
+  }
+  // Only the joints and the grain count, not where the light falls: every value is compared with the ones beside it.
+  const reach = Math.round(0.12 / PLAN.x), detail = new Float32Array(light.length).fill(NaN)
+  for (let r = 0; r < rows; r++) for (let c = reach; c < columns - reach; c++) {
+    let sum = 0
+    for (let k = -reach; k <= reach; k += 4) sum += light[r * columns + c + k]
+    detail[r * columns + c] = light[r * columns + c] - sum / (Math.floor((2 * reach) / 4) + 1)
+  }
+  const deep = Math.round(MATCH / PLAN.z), aside = Math.round(ASIDE / PLAN.x)
+  let best: { dc: number; dr: number; score: number } | null = null
+  for (let dr = Math.round(ALONG[0] / PLAN.z); dr + deep <= rows; dr++) for (let dc = -aside; dc <= aside; dc++) {
+    let both = 0, here = 0, there = 0, count = 0
+    for (let r = 0; r < deep; r += 2) for (let c = Math.max(0, dc); c < Math.min(columns, columns + dc); c += 2) {
+      const a = detail[r * columns + c], b = detail[(r + dr) * columns + c - dc]
+      if (Number.isNaN(a) || Number.isNaN(b)) continue
+      both += a * b; here += a * a; there += b * b; count++
+    }
+    if (count < (deep * columns) / 16) continue
+    const score = both / Math.sqrt(here * there || 1)
+    if (!best || score > best.score) best = { dc, dr, score }
+  }
+  if (!best) return null
+  const sums = [0, 0, 0, 0, 0, 0]
+  for (let r = 0; r < deep; r++) for (let c = Math.max(0, best.dc); c < Math.min(columns, columns + best.dc); c++) {
+    const a = r * columns + c, b = (r + best.dr) * columns + c - best.dc
+    if (Number.isNaN(light[a]) || Number.isNaN(light[b])) continue
+    for (let k = 0; k < 3; k++) { sums[k] += plan[a * 3 + k]; sums[k + 3] += plan[b * 3 + k] }
+  }
+  return { x: best.dc * PLAN.x, z: best.dr * PLAN.z, gain: [0, 1, 2].map((k) => Math.min(1.25, Math.max(0.8, sums[k] / (sums[k + 3] || 1)))) }
+}
 
 /**
  * The picture ends in front of the first camera, but a new camera also sees the floor there. The visible floor is
- * repeated there, so the image model sees boards or tiles in the right direction and perspective and joins them.
+ * repeated there, so the image model sees boards or tiles in the right direction and perspective.
  */
-function layFloor(seen: Pixels, picture: Pixels, positions: Float32Array, room: RoomSpace, camera: BodyCamera) {
+function layFloor(seen: Pixels, closest: Float32Array, picture: Pixels, positions: Float32Array, room: RoomSpace, camera: BodyCamera) {
   const scale = picture.height / room.height
   const columns = Math.ceil(picture.width / FLOOR_CELL)
   const floor = new Uint8Array(columns * Math.ceil(picture.height / FLOOR_CELL))
+  // The foot of a chair is as low as the floor, and would be repeated with it.
+  const taken = new Set<string>(), axes = roomAxes(room.up)
+  const cellOf = (value: number) => Math.round(value / STANDS)
   for (let i = 0; i < positions.length; i += 3) {
     const p: Vec3 = [positions[i], positions[i + 1], positions[i + 2]]
-    if (Math.abs(dot(room.up, p) + room.eye) > 0.06) continue
+    const above = dot(room.up, p) + room.eye
+    if (Math.abs(above) > 0.06) {
+      const [x, z] = [0, 2].map((k) => cellOf(axes[0][k] * p[0] + axes[1][k] * p[1] + axes[2][k] * p[2]))
+      if (above > 0 && above < 1.9) for (let dx = -1; dx <= 1; dx++) for (let dz = -1; dz <= 1; dz++) taken.add(`${x + dx},${z + dz}`)
+      continue
+    }
     const x = picture.width / 2 + (p[0] / -p[2]) * room.focal * scale, y = picture.height / 2 - (p[1] / -p[2]) * room.focal * scale
     if (x >= 0 && y >= 0 && x < picture.width && y < picture.height) floor[Math.floor(y / FLOOR_CELL) * columns + Math.floor(x / FLOOR_CELL)] = 1
   }
   const edge = floorAt(room, room.width / 2, room.height * 0.985)
   if (!edge) return
+  const color: FloorColor = (x, z, to, at) => {
+    if (taken.has(`${cellOf(x)},${cellOf(z)}`)) return false
+    const [px, py] = project(room, [x, 0, z]).map((value) => value * scale)
+    if (!(px >= 0 && py >= 0 && px < picture.width && py < picture.height) || !floor[Math.floor(py / FLOOR_CELL) * columns + Math.floor(px / FLOOR_CELL)]) return false
+    copyPixel(picture, px, py, to, at)
+    return true
+  }
+  const sideAt = (z: number) => (room.width / 2 / room.focal) * -z * 0.97
+  const repeat = findRepeat(color, edge.z, sideAt(edge.z))
+  if (!repeat) return
   const { width, height, data } = seen
   const focal = height / 2 / Math.tan((camera.fov * Math.PI) / 360)
+  const laid = new Uint8ClampedArray(4)
+  const lay = (x: number, z: number, times: number, at: number, part: number) => {
+    const from = z - times * repeat.z, side = sideAt(from)
+    if (!color(wrap(x - times * repeat.x + side, 2 * side) - side, from, laid, 0)) return false
+    for (let k = 0; k < 3; k++) data[at * 4 + k] = data[at * 4 + k] * (1 - part) + laid[k] * repeat.gain[k] ** Math.min(times, 2) * part
+    return true
+  }
   for (let y = 0; y < height; y++) for (let x = 0; x < width; x++) {
     const at = y * width + x
-    if (data[at * 4 + 3]) continue
     const ray = [(x - width / 2) / focal, (height / 2 - y) / focal, -1]
     const [dx, dy, dz] = [0, 1, 2].map((i) => camera.axes[0][i] * ray[0] + camera.axes[1][i] * ray[1] + camera.axes[2][i] * ray[2])
     if (dy > -0.01) continue
     const far = -camera.eye[1] / dy
     const [fx, fz] = [camera.eye[0] + dx * far, camera.eye[2] + dz * far]
     // Only the part that lies before the picture; elsewhere something stood in front of the floor.
-    if (fz <= edge.z) continue
-    const along = wrap(fz - edge.z, FLOOR_REPEAT)
-    if (Math.min(along, FLOOR_REPEAT - along) < SEAM) continue
-    const z = edge.z - FLOOR_REPEAT + along
-    const side = ((room.width / 2 / room.focal) * -z) * 0.97
-    const [px, py] = project(room, [wrap(fx + side, 2 * side) - side, 0, z])
-    const cell = Math.floor((py * scale) / FLOOR_CELL) * columns + Math.floor((px * scale) / FLOOR_CELL)
-    if (floor[cell]) copyPixel(picture, px * scale, py * scale, data, at)
+    const over = (fz - edge.z + FADE) / FADE
+    if (over <= 0) continue
+    const drawn = data[at * 4 + 3] > 0
+    // What stands on the floor stays.
+    if (drawn && Math.abs(camera.eye[1] + dy / closest[at]) > 0.06) continue
+    const beyond = fz - edge.z, times = Math.max(1, Math.ceil(beyond / repeat.z))
+    if (!lay(fx, fz, times, at, drawn ? Math.min(1, over) : 1)) continue
+    // The next repeat fades in just like the first one.
+    const next = (beyond - times * repeat.z + FADE) / FADE
+    if (next > 0 && beyond > 0) lay(fx, fz, times + 1, at, next)
+    data[at * 4 + 3] = 255
   }
 }
 

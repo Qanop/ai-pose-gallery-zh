@@ -20,7 +20,7 @@ import { bestSpot, floorAt, measureRoom, placeBody, project, roomAxes, seenFrom 
 import { blendPrompt, pastePlace, personCut, withRoomShot } from '../src/lib/roomShot'
 import { bodyView, endWords, isTurned, turnedWords } from '../src/lib/poseView'
 import { feetWords, headHidden, leanOf, restOf, tipped } from '../src/lib/bodyLevel'
-import { fillGaps, knownPixels, redrawRoom, steepCamera } from '../src/lib/roomCamera'
+import { fillGaps, findRepeat, knownPixels, redrawRoom, steepCamera } from '../src/lib/roomCamera'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
 import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
@@ -892,6 +892,12 @@ test('a room from another camera: same place, new height, gaps where the picture
   // Seen from above, the patch is still red on the left and blue on the right.
   const row = Array.from({ length: 100 }, (_, y) => y).filter((y) => at(down, 45, y)[3])
   assert.ok(row.length > 5 && row.every((y) => at(down, 45, y)[0] === 200 && at(down, 55, y)[2] === 200))
+  // Boards 14 cm wide that lie at a slant and get darker to the back: the repeat has to follow their joints.
+  const joint = (x: number, z: number) => { const across = (((x - z * 0.2) % 0.14) + 0.14) % 0.14; return Math.min(across, 0.14 - across) }
+  const boards = findRepeat((x, z, to, i) => { const v = (joint(x, z) < 0.012 ? 60 : 190) * (1 + z * 0.05); to.set([v, v, v, 255], i); return true }, -1, 1)!
+  assert.ok(joint(boards.x, boards.z) < 0.012, `moved by ${boards.x}, ${boards.z}`)
+  assert.ok(boards.gain[0] > 1.01 && boards.gain[0] < 1.15, 'the part from the back is made as bright')
+  assert.equal(findRepeat(() => false, -1, 1), null)
   // The first camera is tilted here. A small patch of the floor still lands where the new camera sees that place.
   const up = [0.1, 0.98, 0.17].map((value) => value / Math.hypot(0.1, 0.98, 0.17)) as [number, number, number]
   const seenByFirst = ([x, y, z]: number[]) => roomAxes(up).map((axis) => axis[0] * x + axis[1] * (y - 1.3) + axis[2] * z)
