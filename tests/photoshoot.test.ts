@@ -797,6 +797,14 @@ test('the person is shot on white, then put into the measured place and drawn ag
     const save = Object.values(workflow).find((node) => node.class_type === 'SaveImage')!
     assert.deepEqual(save.inputs.images, ['119', 0], 'the person in the place is saved; a close-up needs no further step')
     assert.deepEqual([workflow['111'].inputs.x, workflow['103'].inputs.width, workflow['126'].inputs.width], [300, 600, 1200])
+    // White clothes on white: what is backdrop is read from a green copy of the shot, not from its colors.
+    assert.deepEqual([workflow['111'].inputs.mask, workflow['110'].inputs.destination, workflow['110'].inputs.source], [['110', 0], ['163', 0], ['156', 0]])
+    assert.deepEqual([workflow['162'].inputs.source, workflow['163'].inputs.destination], [['161', 0], ['1091', 0]], 'the margin counts only when the copy has a green backdrop')
+    assert.deepEqual([workflow['110'].inputs.operation, workflow['156'].inputs.operation], ['subtract', 'subtract'], 'only backdrop is taken away')
+    assert.deepEqual([workflow['156'].inputs.destination, workflow['156'].inputs.source], [['154', 0], ['166', 0]])
+    assert.deepEqual([workflow['166'].inputs.destination, workflow['166'].inputs.source], [['1558', 0], ['165', 0]], 'green clothes are green in the shot too, and nothing dark is backdrop')
+    assert.deepEqual([workflow['140'].inputs.image, workflow['145'].inputs.positive, workflow['1531'].inputs.image], [['102', 0], ['143', 0], ['1521', 0]])
+    assert.equal(workflow['140'].inputs.megapixels, 0.6)
   }
   const { comfyuiParams } = shotJob({ ...recipe, costume }, config, set, pose('a')).config
   const lit = withRoomShot(JSON.parse(comfyuiParams.workflowJson), paste, comfyuiParams.portraitNodeId, 'blend', { lit: true })!
@@ -805,8 +813,10 @@ test('the person is shot on white, then put into the measured place and drawn ag
   // A close-up shows a part of the person, larger than in the whole shot.
   const near = pastePlace({ x: 300, y: 400, width: 600, height: 800 }, { x: 450, y: 1000, width: 300, height: 400 })!
   assert.deepEqual(near, { to: { x: 0, y: 0, width: 1200, height: 800 }, from: { x: 300, y: 1200, width: 600, height: 400 }, size: 3200 })
+  assert.equal(withRoomShot(JSON.parse(comfyuiParams.workflowJson), near, comfyuiParams.portraitNodeId, 'blend')!['140'].inputs.megapixels, 1, 'a detail needs a sharper outline')
   assert.equal(pastePlace({ x: 0, y: 0, width: 30, height: 40 }, { x: 300, y: 0, width: 30, height: 40 }), null)
-  assert.match(blendPrompt('photo', { framing: 'shoes' }), /It shows only the feet with the shoes/)
+  assert.match(blendPrompt('photo', { framing: 'shoes' }), /close-up of one person: the picture ends where image 1 ends/)
+  assert.doesNotMatch(blendPrompt('photo', { framing: 'legs' }), /from the hips/, 'a named part was drawn twice')
   assert.doesNotMatch(blendPrompt('photo', { framing: 'shoes' }), /face/)
   assert.match(blendPrompt('photo'), /Every arm, hand, leg and foot stays/)
   assert.doesNotMatch(blendPrompt('photo', { framing: 'shoes' }), /Every arm/, 'a detail does not show them all')
@@ -820,7 +830,7 @@ test('the person is shot on white, then put into the measured place and drawn ag
   assert.equal(sitsAtTable('upper80v2_P049_front'), false, 'the yoga pose is called tabletop')
   assert.equal(bodyPicture('img/upper80v2_P049_low.png'), 'img/full_sexy_P032_low.png')
   assert.equal(bodyPicture('img/upper80v2_P030_low.png'), 'img/upper80v2_P030_low.png')
-  assert.match(blendPrompt('photo', { framing: 'close' }), /head and shoulders[^]*face is that of image 2/)
+  assert.match(blendPrompt('photo', { framing: 'close' }), /close-up of one person[^]*face is that of image 2/)
   assert.deepEqual(personCut({ left: 500, right: 700, top: 700, bottom: 1520 }, 1200, 1600), { x: 225, y: 600, width: 750, height: 1000 })
   assert.deepEqual(personCut({ left: 0, right: 1199, top: 0, bottom: 1599 }, 1200, 1600), { x: 0, y: 0, width: 1200, height: 1600 })
 })

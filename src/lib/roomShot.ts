@@ -1,7 +1,7 @@
 // A shot in a measured place, in two steps. With the figure standing in a busy place the image model followed it only
 // roughly: people got crossed or extra legs, another size or a second head. In front of plain white it follows the pose.
 // So the person is shot on white first, through the camera of the place, then put into it and drawn again in its light.
-import { type Cut, type Framing, isCloseUp, partShown, showsFace } from '@/lib/framing'
+import { type Cut, type Framing, isCloseUp, showsFace } from '@/lib/framing'
 import type { ComfyWorkflow } from '@/services/aiShared'
 
 export const WHITE_ROOM = 'a plain pure white background without shadows or objects'
@@ -13,7 +13,8 @@ export const WHITE_ROOM = 'a plain pure white background without shadows or obje
 export const blendPrompt = (picture: string, { words = '', light = '', dark = false, table = false, framing }: { words?: string; light?: string; dark?: boolean; table?: boolean; framing?: Framing } = {}) => {
   const showsGround = !framing || !isCloseUp(framing) || framing === 'legs' || framing === 'shoes'
   return [
-    `Image 1 is a photo montage: a person was pasted into a place. Make it one ${picture}.${partShown(framing) ? ` It shows only ${partShown(framing)}.` : ''}`,
+    // Named by its part ("only the legs from the hips to the feet"), a close-up of a lying person got a second pair of legs.
+    `Image 1 is a photo montage: a person was pasted into a place. Make it one ${picture}.${isCloseUp(framing) ? ' It is a close-up of one person: the picture ends where image 1 ends.' : ''}`,
     showsFace(framing)
       ? 'The person keeps exactly the same pose, position, size, face, hair, clothes and shoes. The face is that of image 2.'
       : 'Everything keeps exactly the same position, size, shape and color.',
@@ -45,6 +46,13 @@ export interface RoomPaste {
   shading?: string
 }
 export const PLATE = { width: 1200, height: 1600 }
+
+/** Makes a copy of the shot on white that shows where the backdrop is. White clothes on white cannot be told apart otherwise. */
+export const GREEN_COPY = [
+  'Replace the background and the floor of image 1 with one flat, even, pure green color (#00FF00), without shadows.',
+  'The person keeps exactly the same pose, position, size, face, hair, clothes and shoes. White clothes and white shoes stay white.',
+  'Everything that the person holds, wears, sits on or leans on stays too.',
+].join('\n')
 
 /** `person` is the part of the view that is shot on white and `seen` the one that the picture shows. */
 export function pastePlace(person: Cut, seen: Cut): Pick<RoomPaste, 'to' | 'from' | 'size'> | null {
@@ -115,7 +123,50 @@ export function withRoomShot(workflow: ComfyWorkflow, { from, to, size }: Pick<R
   add('1084', 'GrowMask', '填补空隙', { mask: ['1083', 0], expand: -gap, tapered_corners: true })
   add('108', 'MaskComposite', '余量内的人物', { destination: ['104', 0], source: ['1084', 0], x: 0, y: 0, operation: 'multiply' })
   add('109', 'GrowMask', '轮廓', { mask: ['103', 0], expand: edge, tapered_corners: true })
-  add('110', 'MaskComposite', '人物遮罩', { destination: ['108', 0], source: ['109', 0], x: 0, y: 0, operation: 'or' })
+  add('1091', 'MaskComposite', '轮廓与人物', { destination: ['108', 0], source: ['109', 0], x: 0, y: 0, operation: 'or' })
+  // The person never fills the outline of the figure exactly. What is green in the copy, but not in the shot, is only
+  // backdrop: it stayed as a white patch. When the copy fails, nothing is green and the outline counts alone.
+  const isClose = from.width * from.height < PLATE.width * PLATE.height * 0.8
+  add('140', 'ImageScaleToTotalPixels', '绿幕副本尺寸', { image: ['102', 0], upscale_method: 'lanczos', megapixels: isClose ? 1.0 : 0.6, resolution_steps: 16 })
+  add('141', 'CLIPTextEncode', '绿幕提示词', { text: GREEN_COPY, clip: words[1].inputs.clip })
+  add('142', 'VAEEncode', '编码', { pixels: ['140', 0], vae })
+  add('143', 'ReferenceLatent', '参考', { conditioning: ['141', 0], latent: ['142', 0] })
+  add('144', 'ConditioningZeroOut', '空反向条件', { conditioning: ['143', 0] })
+  add('145', 'CFGGuider', 'CFG 引导', { ...guider[1].inputs, positive: ['143', 0], negative: ['144', 0] })
+  add('146', 'GetImageSize', '尺寸', { image: ['140', 0] })
+  add('147', 'Flux2Scheduler', '调度', { ...scheduler[1].inputs, width: ['146', 0], height: ['146', 1] })
+  add('148', 'EmptyFlux2LatentImage', '画布', { ...latent[1].inputs, width: ['146', 0], height: ['146', 1] })
+  add('149', 'SamplerCustomAdvanced', '采样', { ...sampler[1].inputs, noise: [noise[0], 0], guider: ['145', 0], sigmas: ['147', 0], latent_image: ['148', 0] })
+  add('150', 'VAEDecode', 'VAE 解码', { samples: ['149', 0], vae })
+  add('151', 'ImageScale', '统一尺寸', { image: ['150', 0], upscale_method: 'lanczos', ...PLATE, crop: 'disabled' })
+  /** Where green is stronger than red and than blue by more than `value`. */
+  const greenIn = (id: string, image: unknown, value: number) => {
+    for (const [index, channel] of ['red', 'green', 'blue'].entries()) add(`${id}${index + 1}`, 'ImageToMask', '颜色通道', { image, channel })
+    for (const [index, other] of [`${id}1`, `${id}3`].entries()) {
+      add(`${id}${index + 4}`, 'MaskComposite', '绿色差值', { destination: [`${id}2`, 0], source: [other, 0], x: 0, y: 0, operation: 'subtract' })
+      add(`${id}${index + 6}`, 'ThresholdMask', '绿色部分', { mask: [`${id}${index + 4}`, 0], value })
+    }
+    add(`${id}8`, 'MaskComposite', '绿色', { destination: [`${id}6`, 0], source: [`${id}7`, 0], x: 0, y: 0, operation: 'multiply' })
+    return [`${id}8`, 0]
+  }
+  const green = greenIn('153', inPlace('152', '151'), 0.12)
+  add('154', 'GrowMask', '白边', { mask: green, expand: Math.max(1, Math.round(size * 0.002)), tapered_corners: true })
+  // Nothing dark is backdrop: dark jeans can get a green tint in the copy.
+  const greenClothes = greenIn('155', flat, 0.04)
+  add('164', 'InvertMask', '反相', { mask: ['1551', 0] })
+  add('165', 'ThresholdMask', '深色部分', { mask: ['164', 0], value: 0.5 })
+  add('166', 'MaskComposite', '一定是人物', { destination: greenClothes, source: ['165', 0], x: 0, y: 0, operation: 'or' })
+  add('156', 'MaskComposite', '只去掉背景', { destination: ['154', 0], source: ['166', 0], x: 0, y: 0, operation: 'subtract' })
+  // White clothes reach out of the figure too. What is not green belongs to the person, if the copy has a green backdrop
+  // at all: its share of the picture is measured on a single pixel.
+  add('157', 'MaskToImage', '绿色占比', { mask: green })
+  add('158', 'ImageScale', '绿色占比', { image: ['157', 0], upscale_method: 'area', width: 1, height: 1, crop: 'disabled' })
+  add('159', 'ImageScale', '绿色占比', { image: ['158', 0], upscale_method: 'nearest-exact', width, height, crop: 'disabled' })
+  add('160', 'ImageToMask', '绿色占比', { image: ['159', 0], channel: 'red' })
+  add('161', 'ThresholdMask', '副本有绿幕', { mask: ['160', 0], value: 0.15 })
+  add('162', 'MaskComposite', '余量内', { destination: ['104', 0], source: ['161', 0], x: 0, y: 0, operation: 'multiply' })
+  add('163', 'MaskComposite', '轮廓外的衣物', { destination: ['1091', 0], source: ['162', 0], x: 0, y: 0, operation: 'or' })
+  add('110', 'MaskComposite', '人物遮罩', { destination: ['163', 0], source: ['156', 0], x: 0, y: 0, operation: 'subtract' })
   // Around the person the white shot only darkens the place: white disappears and the contact shadows stay.
   // The backdrop is not quite white, so it is brightened first. Otherwise the margin shows as a gray shape.
   add('128', 'ImageCrop', '人物处的场景', { image: [ROOM_SHOT.plate, 0], x, y, width, height })

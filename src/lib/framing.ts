@@ -126,7 +126,6 @@ const CLOSE_UPS: Partial<Record<Framing, string>> = {
   legs: 'the legs from the hips to the feet with everything worn on them, as in a shop catalog', shoes: 'the feet with the shoes, as in a shop catalog',
 }
 
-export const partShown = (framing?: Framing) => (framing ? CLOSE_UPS[framing] : undefined)
 export const showsFace = (framing?: Framing) => !framing || !isCloseUp(framing) || framing === 'close' || framing === 'face'
 
 /** Draws the enlarged part again. A picture of the outfit or the face next to it would bring back its own framing. */
