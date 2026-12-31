@@ -17,7 +17,7 @@ const STANDARD: Record<string, string> = {
   P012: 'sitting on the floor, both knees up, one elbow on a knee with the head resting on that hand, the other hand on the floor',
   P013: 'sitting on the floor with the hips on the ground, leaning back on both hands, both straight legs together and raised high in the air',
   P014: 'sitting on the floor, leaning back on one straight arm, one knee up with the other hand holding that ankle, the other leg stretched forward',
-  P024: 'standing on one straight leg, the other lower leg bent up behind, one hand at the back of the head, the other arm hanging down',
+  P024: 'balancing on one straight leg, the other knee bent and that lower leg lifted up behind, one hand at the back of the head, the other arm hanging down',
   P031: 'kneeling upright on both knees, both hands on the thighs',
   P032: 'kneeling upright on both knees, both hands behind the head, elbows out',
   P033: 'kneeling on one knee, the other foot flat on the floor, forearms resting on the raised knee',
