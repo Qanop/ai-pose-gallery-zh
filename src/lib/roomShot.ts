@@ -25,7 +25,7 @@ export const blendPrompt = (picture: string, { words = '', light = '', dark = fa
         ? `The place keeps its walls, ground, objects and camera, but has a new light, the same as on the person. Light: ${light}.`
         : 'The place stays exactly as it is. Its light falls on the person.',
     // "Rests on the ground" made people who stand sit down, or gave them a second pair of legs.
-    `${showsGround ? 'The person touches the ground at the same places as in image 1. ' : ''}The edges around the person are clean.`,
+    `${showsGround ? 'The person touches the ground at the same places as in image 1. ' : ''}No white or gray paper, sheet or outline is left around the person: the place shows there.`,
     words ? `${words}.` : '',
     'No text, logo or watermark.',
   ].filter(Boolean).join('\n')

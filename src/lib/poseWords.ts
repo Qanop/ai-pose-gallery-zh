@@ -73,7 +73,7 @@ const SECOND: Record<string, string> = {
   P007: 'standing with the feet apart, the body turned away, the head looking back over the shoulder',
   P009: 'standing, both hands in the hair, elbows out',
   P016: 'sitting on the floor with both bent legs folded to one side, leaning on one straight arm, the other hand on the leg',
-  P017: 'sitting back on the heels on the floor, the back straight, both hands on the thighs',
+  P017: 'kneeling on the floor with both knees apart and resting on the floor, sitting back between the heels, the lower legs folded back with the feet beside the hips, both hands on the thighs',
   P021: 'sitting on the floor, one straight leg raised vertically with one hand holding that ankle, the other leg folded in front, the other hand on the floor behind',
   P023: 'reclining on the floor, leaning back on one arm, both legs stretched out',
   P025: 'sitting on the floor, one knee up with both arms around it, the other leg stretched out',
@@ -120,7 +120,14 @@ const SECOND: Record<string, string> = {
 }
 
 /** Undefined for poses that are not listed. */
+// Half-length drawings whose name says nothing about the legs: without words the model adds one that kneels.
+const HALF: Record<string, string> = {
+  P067: 'lying on the belly on the floor, the chest lifted, both straight arms stretched forward with the hands on the floor, both legs together, straight and flat on the floor behind',
+}
+
 export function bodyWords(id: string): string | undefined {
+  const half = /^upper80v2_(P\d+)_/.exec(id)?.[1]
+  if (half) return HALF[half]
   const [, system, number] = /^full_(single|sexy)_(P\d+)_/.exec(id) ?? []
   return system && (system === 'single' ? STANDARD : SECOND)[number]
 }
