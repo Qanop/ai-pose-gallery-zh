@@ -2,7 +2,7 @@ import assert from 'node:assert/strict'
 import { existsSync } from 'node:fs'
 import { test } from 'node:test'
 import { fitLight } from '../src/lib/lightFit'
-import { DEFAULT_LIGHT, faceBox, faceStops, isBounced, lightDifferences, lightGuide, lightPattern, type LightReading, lightWords, mainSide, readAnswers, SOURCES } from '../src/lib/lightSetup'
+import { DEFAULT_LIGHT, faceBox, faceStops, isAiry, isBounced, lightDifferences, lightGuide, lightPattern, type LightReading, lightWords, mainSide, readAnswers, SOURCES } from '../src/lib/lightSetup'
 import { applyEdit, type Edit, measureLook, NO_EDIT, scaleEdit, suggestEdit } from '../src/lib/photoLook'
 import { lightPlan, powerText } from '../src/lib/lightPlan'
 import { lightScene, measure } from '../src/lib/lightScene'
@@ -133,6 +133,17 @@ test('an edit keeps the order of brightness, and color does not change it', () =
 })
 
 const BOUNCED: LightReading = { source: 'sun', hard: true, side: -40, height: -20, even: false, stops: 1, back: 'right', backdrop: 'bright', mixed: false }
+
+test('a soft light in a bright place asks for a bright picture with full colors and one more lamp', () => {
+  const bright = lightPresets().find(({ id }) => id === 'preset-bright')!.reading
+  for (const place of [true, false]) {
+    assert.match(lightWords(bright, 'en', place), /^bright and airy picture.*full saturated colors/)
+    // Named, they were painted white, or burned out.
+    assert.doesNotMatch(lightWords(bright, 'en', place), /white|high-key/)
+  }
+  assert.deepEqual(LIGHT_PRESETS.filter((id) => isAiry(lightPresets().find((preset) => preset.id === `preset-${id}`)!.reading)), ['bright'])
+  assert.notEqual(lightPlan(bright)[1].kind, lightPlan({ ...bright, stops: 2 })[1].kind)
+})
 
 test('a light becomes words that name the sides of the picture and no lamp or window', () => {
   assert.equal(

@@ -175,6 +175,9 @@ export function sourceText(source: LightSource): string {
   }
 }
 
+/** The bright white room of lifestyle photos: soft light from one side, and so much of it thrown back that shadows stay faint. */
+export const isAiry = ({ hard, even, stops, back, backdrop }: LightReading) => !hard && !even && back === 'none' && backdrop === 'bright' && stops <= 1
+
 /** Where the strongest light stands. */
 export const mainSide = (light: LightReading) => (isBounced(light) ? (light.back === 'right' ? 140 : -140) : light.even ? 0 : light.side)
 
@@ -232,6 +235,8 @@ export function lightWords(light: LightReading, language: 'en' | 'zh', place = f
             : say(`Light from behind makes a bright edge on the hair and shoulder on the ${at(back === 'right')}`, `身后的光在${at(back === 'right')}的头发与肩膀上勾出亮边`),
       ]
   return [
+    // "High-key" burned the walls out and "white walls" painted a brick wall white; without the colors all came out pale.
+    isAiry(light) ? say('bright and airy picture, soft light shadows, black stays black, all things, skin and clothes keep their full saturated colors', '画面明亮通透，阴影很浅，黑色依然是黑色，所有物品、皮肤与衣服保持饱满的颜色') : '',
     ...(place ? placeWords(light, say) : []),
     ...parts,
     place ? '' : backdrop === 'bright' ? say('The background is brighter than the person', '背景比人物亮') : backdrop === 'dark' ? say('The background is darker than the person', '背景比人物暗') : '',
@@ -240,7 +245,8 @@ export function lightWords(light: LightReading, language: 'en' | 'zh', place = f
 }
 
 /** They come first: otherwise the image model keeps the light of the scene picture, and a dark setup changes almost nothing. */
-function placeWords({ source, hard, backdrop }: LightReading, say: (english: string, chinese: string) => string): string[] {
+function placeWords(light: LightReading, say: (english: string, chinese: string) => string): string[] {
+  const { source, hard, backdrop } = light
   const day = DAYLIGHT.includes(source)
   if (backdrop === 'dark') return [
     say('low-key picture', '暗调画面'),
@@ -249,7 +255,9 @@ function placeWords({ source, hard, backdrop }: LightReading, say: (english: str
   ]
   return [
     hard && day ? '' : say('No sunlight and no sun patches on the walls, the curtains and the ground', '墙面、窗帘与地面上没有阳光与光斑'),
-    backdrop === 'bright' ? say('The walls and the ground are bright', '墙面与地面明亮') : '',
+    isAiry(light)
+      ? say('Much soft light on the walls and the ground, which keep their material and color', '墙面与地面受光充足柔和，材质与颜色保持不变')
+      : backdrop === 'bright' ? say('The walls and the ground are bright', '墙面与地面明亮') : '',
   ].filter(Boolean)
 }
 
@@ -290,7 +298,7 @@ export function lightGuide(light: LightReading, gear: Gear): GuideStep[] {
   const fill = bounced
     ? [light.side > 0 ? t('脸由反射光照亮：在画面右侧、靠近镜头处放一块大白板或白布，低一些，朝向脸。') : t('脸由反射光照亮：在画面左侧、靠近镜头处放一块大白板或白布，低一些，朝向脸。'), t('白色地面、浅色窗帘或镜子也有同样作用。脸太暗时把反光板移近。')]
     : light.even || light.stops < 1.5
-      ? [t('明暗两侧几乎一样亮：在主光对面、离脸不到 1 米处放白色反光板，或加一盏较弱的灯。')]
+      ? [t('明暗两侧几乎一样亮：在主光对面、离脸不到 1 米处放白色反光板，或加一盏较弱的灯。'), ...(isAiry(light) ? [t('整个房间都要亮：在镜头后方把一盏强灯打向白色天花板或白墙，让光反射回来。')] : [])]
       : light.stops < 3.2
         ? [t('暗侧大约暗 {stops} 档：在主光对面 1.5-2 米处放白色反光板，移近变亮，移远变暗。', { stops: light.stops.toFixed(1) })]
         : [t('暗侧几乎全黑：不要补光，在主光对面放黑布或黑板，挡住墙面的反射。')]

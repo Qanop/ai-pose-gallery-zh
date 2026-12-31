@@ -4,6 +4,7 @@ import { DEFAULT_LIGHT, type LightReading, type LightSetup } from '@/lib/lightSe
 
 const READINGS = {
   window: { source: 'window', side: -50, height: 25, stops: 2 },
+  bright: { source: 'window', side: -40, height: 25, stops: 1, backdrop: 'bright' },
   sun: { source: 'sun', hard: true, side: -40, height: -20, stops: 1.5, back: 'right', backdrop: 'bright' },
   even: { source: 'softbox', even: true, side: 0, height: 10, stops: 0.5, backdrop: 'bright' },
   beauty: { source: 'softbox', side: 0, height: 40, stops: 1 },
@@ -19,6 +20,7 @@ export const LIGHT_PRESETS = Object.keys(READINGS) as PresetId[]
 function presetName(id: PresetId): string {
   switch (id) {
     case 'window': return t('柔和窗光')
+    case 'bright': return t('明亮房间光')
     case 'sun': return t('逆光阳光')
     case 'even': return t('商品平光')
     case 'beauty': return t('美妆蝴蝶光')
@@ -33,6 +35,7 @@ function presetName(id: PresetId): string {
 function presetEffect(id: PresetId): string {
   switch (id) {
     case 'window': return t('自然柔和，脸的一侧有淡淡的阴影')
+    case 'bright': return t('到处明亮，阴影很浅，颜色干净')
     case 'sun': return t('头发发亮，画面温暖明亮')
     case 'even': return t('几乎没有阴影，衣服颜色最准确')
     case 'beauty': return t('皮肤平滑，鼻下与下巴有小片阴影')

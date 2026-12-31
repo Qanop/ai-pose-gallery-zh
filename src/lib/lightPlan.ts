@@ -1,7 +1,7 @@
 // The settings of a light as a list, without saying which lamp to use: every studio and every home has other ones.
 import { t } from '@/i18n'
 import { fillBelow, fillSide, lightScene, mainDistance, mainHeight, noFill, onCamera, rimSides, rise } from '@/lib/lightScene'
-import { isBounced, type LightReading, mainSide } from '@/lib/lightSetup'
+import { isAiry, isBounced, type LightReading, mainSide } from '@/lib/lightSetup'
 
 export interface PlanRow {
   id: 'main' | 'fill' | 'rim' | 'background' | 'camera'
@@ -66,7 +66,7 @@ export function lightPlan(light: LightReading): PlanRow[] {
     rows.push({
       id: 'fill', name: none ? t('不补光') : t('补光'), where: below ? t('脸的下方，胸口位置') : where(fillSide(light)),
       height: below ? t('水平放置，朝上') : t('与脸同高'), distance: none || below ? meters(0.5) : meters(1.5),
-      kind: none ? t('黑布或黑板，吸收墙面的反射') : t('反光板，或一盏较弱的柔光灯'), power: none ? t('关闭') : powerText(-stops),
+      kind: none ? t('黑布或黑板，吸收墙面的反射') : isAiry(light) ? t('反光板，再加一盏在镜头后方打向白色天花板或白墙的强灯') : t('反光板，或一盏较弱的柔光灯'), power: none ? t('关闭') : powerText(-stops),
     })
   }
   const rims = rimSides(light)
