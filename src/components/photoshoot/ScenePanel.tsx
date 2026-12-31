@@ -29,14 +29,11 @@ export function ScenePanel({ set, onZoom }: { set: PoseSet; onZoom: OpenZoom }) 
   }
   return (
     <Section
-      id="shoot-scene"
-      step={2}
       title={t('拍摄场景')}
       desc={t('整组都在这里拍摄。不选时使用纯净的浅灰棚拍背景。')}
-      className="@lg/section:grid-cols-1"
-      actions={<><Button size="sm" variant="outline" asChild><Link to="/extractor" search={{ tab: 'scenes' }}><ScanLineIcon />{t('从照片提取')}</Link></Button><Button size="sm" variant="outline" asChild><Link to="/backgrounds"><ImageIcon />{t('背景库')}</Link></Button></>}
+      actions={<><Button size="sm" variant="ghost" className="min-h-9 bg-background" asChild><Link to="/extractor" search={{ tab: 'scenes' }}><ScanLineIcon />{t('从照片提取')}</Link></Button><Button size="sm" variant="ghost" className="min-h-9 bg-background" asChild><Link to="/backgrounds"><ImageIcon />{t('背景库')}</Link></Button></>}
     >
-      <div className="grid grid-cols-2 gap-x-3 gap-y-4 @md/section:grid-cols-3">
+      <div className="grid grid-cols-2 gap-x-2.5 gap-y-4">
         <PickTile label={t('默认棚拍背景')} name={t('默认棚拍背景')} picked={!chosen} onPick={() => choose()} aspect="aspect-4/3">
           <span className="absolute inset-0 bg-linear-to-b from-neutral-200 to-neutral-300" />
         </PickTile>
@@ -45,7 +42,7 @@ export function ScenePanel({ set, onZoom }: { set: PoseSet; onZoom: OpenZoom }) 
             corner={<button type="button" aria-label={t('放大：{name}', { name: scene.name })} onClick={() => onZoom(scene.url, scenes.map((item) => item.url))} className="absolute top-1.5 right-1.5 flex size-9 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85"><Maximize2Icon className="size-4" /></button>} />
         ))}
       </div>
-      {chosen && !takesScenePicture(apiConfig) && <p className="text-xs text-amber-700 dark:text-amber-400">{t('当前的生图服务或工作流不能接收场景图，只会使用下面的文字与场景说明。')}</p>}
+      {chosen && !takesScenePicture(apiConfig) && <p className="text-xs text-amber-300">{t('当前的生图服务或工作流不能接收场景图，只会使用下面的文字与场景说明。')}</p>}
       {chosen?.space && canMeasure && <RoomView set={set} url={chosen.url} name={chosen.name} space={chosen.space} />}
       {chosen && !chosen.space && canMeasure && (
         <div className="flex flex-wrap items-center gap-3 text-xs text-muted-foreground">

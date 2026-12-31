@@ -1,5 +1,6 @@
 import type { Joints } from '@/lib/bodyFigure'
 import type { Framing } from '@/lib/framing'
+import type { PoseView } from '@/lib/poseView'
 import type { LightReading } from '@/lib/lightSetup'
 import type { RoomSpace, Spot } from '@/lib/room'
 
@@ -20,6 +21,8 @@ export interface PoseItem {
   figure?: Joints
   /** Poses of a group: how much of the person the shot shows. Missing means all of it. */
   framing?: Framing
+  /** Poses of a group: another camera around the 3D body of the pose, see bodyView(). */
+  view?: PoseView
   /** Shots only: the measured scene in which the pose is placed at its real size, see roomPoseImage(). `blend` is the prompt that puts the person into it. */
   room?: { id: string; url: string; space: RoomSpace; spot?: Spot; light?: LightReading; blend: string }
   id: string

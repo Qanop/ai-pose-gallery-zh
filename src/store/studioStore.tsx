@@ -794,7 +794,10 @@ export function StudioProvider({ children }: { children: ReactNode }) {
         batch,
         pauseBatch: () => batchRef.current?.pause(),
         resumeBatch: () => { void batchRef.current?.run() },
-        cancelBatch: () => batchRef.current?.cancel(),
+        cancelBatch: () => {
+          batchRef.current?.cancel()
+          void import('@/services/comfyBody').then(({ stopPreparing }) => stopPreparing())
+        },
         jobs,
         enqueueJobs,
         skipFailed: () => { void batchRef.current?.skip() },

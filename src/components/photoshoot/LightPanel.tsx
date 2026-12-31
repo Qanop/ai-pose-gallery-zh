@@ -23,7 +23,7 @@ export function LightPanel({ set }: { set: PoseSet }) {
   const lights = lightOptions(setups, set.light)
   const choose = (light?: LightOption) => void updatePhotoshoot((state) => patchSet(state, set.id, { light: light && { id: light.id, name: light.name, reading: light.reading } }))
   const tiles = (list: LightOption[]) => (
-    <div className="grid grid-cols-2 gap-x-3 gap-y-4 @md/section:grid-cols-3 @2xl/section:grid-cols-4">
+    <div className="grid grid-cols-2 gap-x-2.5 gap-y-4">
       {list.map((light) => (
         <PickTile
           key={light.id}
@@ -45,15 +45,12 @@ export function LightPanel({ set }: { set: PoseSet }) {
   const current = lights.find((light) => light.id === chosen)
   return (
     <Section
-      id="shoot-light"
-      step={3}
       title={t('布光')}
       desc={t('人物与姿势都相同，只有光不同。角落的灰球显示光与影落在哪里。')}
-      className="@lg/section:grid-cols-1"
-      actions={<><Button size="sm" onClick={() => setCompared(chosen ?? 'preset-window')}><Columns2Icon />{t('大图对比')}</Button><Button size="sm" variant="outline" asChild><Link to="/light"><SunIcon />{t('从照片读取布光')}</Link></Button></>}
+      actions={<><Button size="sm" variant="ghost" className="min-h-9 bg-background" onClick={() => setCompared(chosen ?? 'preset-window')}><Columns2Icon />{t('大图对比')}</Button><Button size="sm" variant="ghost" className="min-h-9 bg-background" asChild><Link to="/light"><SunIcon />{t('从照片读取布光')}</Link></Button></>}
     >
-      <button type="button" aria-pressed={!chosen} onClick={() => choose()} className={cn('flex min-h-12 items-center gap-3 rounded-xl bg-background px-3 py-2 text-left text-sm ring-inset transition', chosen ? 'hover:ring-2 hover:ring-foreground/40' : 'ring-3 ring-emerald-500')}>
-        {chosen ? <SunMediumIcon className="size-5 shrink-0 text-muted-foreground" /> : <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-emerald-500 text-white"><CheckIcon className="size-4" strokeWidth={3} /></span>}
+      <button type="button" aria-pressed={!chosen} onClick={() => choose()} className={cn('flex min-h-12 items-center gap-3 rounded-xl bg-background px-3 py-2 text-left text-sm ring-inset transition', chosen ? 'hover:ring-2 hover:ring-foreground/40' : 'ring-3 ring-(--pick)')}>
+        {chosen ? <SunMediumIcon className="size-5 shrink-0 text-muted-foreground" /> : <span className="flex size-6 shrink-0 items-center justify-center rounded-full bg-(--pick) text-(--pick-foreground)"><CheckIcon className="size-4" strokeWidth={3} /></span>}
         <span className="min-w-0"><span className="block font-medium">{t('不设布光')}</span><span className="block text-xs text-muted-foreground">{t('光线由场景与画风决定')}</span></span>
       </button>
       {tiles(lights.filter((light) => !light.own))}

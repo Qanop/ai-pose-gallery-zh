@@ -20,7 +20,7 @@ interface Props {
   children?: ReactNode
 }
 
-/** A choice shown as a picture. The chosen one is green everywhere, because a white frame disappears on a bright photo. */
+/** A choice shown as a picture. The chosen one gets a colored frame, because a white one disappears on a bright photo. */
 export function PickTile({ label, name, note, picked, onPick, onDoubleClick, image, aspect, fit = 'cover', corner, children }: Props) {
   return (
     <div className="relative min-w-0">
@@ -28,8 +28,8 @@ export function PickTile({ label, name, note, picked, onPick, onDoubleClick, ima
         <span className={cn('relative block w-full overflow-hidden rounded-xl bg-background', aspect)}>
           {image && <img src={image} alt="" loading="lazy" className={cn('h-full w-full', fit === 'cover' ? 'object-cover' : 'object-contain')} />}
           {children}
-          <span className={cn('absolute inset-0 rounded-xl ring-inset transition', picked ? 'ring-4 ring-emerald-500' : 'ring-2 ring-transparent group-hover:ring-foreground/40')} />
-          {picked && <span className="absolute top-2 left-2 flex size-6 items-center justify-center rounded-full bg-emerald-500 text-white"><CheckIcon className="size-4" strokeWidth={3} /></span>}
+          <span className={cn('absolute inset-0 rounded-xl ring-inset transition', picked ? 'ring-4 ring-(--pick)' : 'ring-2 ring-transparent group-hover:ring-foreground/40')} />
+          {picked && <span className="absolute top-2 left-2 flex size-6 items-center justify-center rounded-full bg-(--pick) text-(--pick-foreground)"><CheckIcon className="size-4" strokeWidth={3} /></span>}
         </span>
         {name && <span title={name} className="mt-2 line-clamp-2 text-sm leading-snug font-medium [overflow-wrap:anywhere]">{name}</span>}
         {note && <span className="mt-1 line-clamp-2 text-xs text-muted-foreground">{note}</span>}

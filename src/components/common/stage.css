@@ -1,6 +1,6 @@
 /* The photo lights the room: the stage glows in the colors of the open photo, everything on it is neutral.
    Lamp yellow only marks what is chosen and the one button that does the work. */
-.photo-editor.dark {
+.photo-stage.dark {
     color-scheme: dark;
     --stage: #1e1e1f;
     --panel: rgb(20 20 21 / 0.74);
@@ -13,9 +13,11 @@
     --primary: #ffc266;
     --primary-foreground: #241804;
     --ring: #ffc266;
+    --pick: #ffc266;
+    --pick-foreground: #241804;
 }
-.photo-editor ::selection { background: #ffc26655; }
-.photo-editor .scroll-quiet { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.2) transparent; }
+.photo-stage ::selection { background: #ffc26655; }
+.photo-stage .scroll-quiet { scrollbar-width: thin; scrollbar-color: rgb(255 255 255 / 0.2) transparent; }
 
 /* Rows of sliders stand close together. */
 .editor-bar + .editor-bar, .editor-bar + label:has(> input[type='color']) { margin-top: 0.375rem; }

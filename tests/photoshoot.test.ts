@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, removeShots, setAllDepth, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt, ownPrompt,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, removeShots, setAllDepth, setAllViews, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt, ownPrompt,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -18,6 +18,7 @@ import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAng
 import { angleCamera, bodyWorkflow, facing, leanOnFloor, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
 import { bestSpot, floorAt, measureRoom, placeBody, project, roomAxes, seenFrom } from '../src/lib/room'
 import { blendPrompt, pastePlace, personCut, withRoomShot } from '../src/lib/roomShot'
+import { bodyView, isTurned, turnedWords } from '../src/lib/poseView'
 import { fillGaps, knownPixels, redrawRoom, steepCamera } from '../src/lib/roomCamera'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
@@ -787,6 +788,33 @@ test('cleanup of a background removes only what was chosen', () => {
   assert.doesNotMatch(text({ cleanup: ['clutter'] }), /remove all lamps/)
 })
 
+test('a chosen view moves the camera around the pose and changes what the prompt says about it', () => {
+  const body = { tilt: 10, yaw: 0, min: [-0.3, 0, -0.3], max: [0.3, 1, 0.3] } as Parameters<typeof bodyView>[0]
+  const same = bodyView(body, { turn: 0, rise: 0 }), right = bodyView(body, { turn: 30, rise: 20 }), low = bodyView(body, { turn: 0, rise: -30 })
+  assert.ok(Math.abs(same.eye[0]) < 1e-9 && same.eye[1] > 0.5)
+  assert.ok(right.eye[0] > 0.5 && right.eye[1] > same.eye[1])
+  // Never under the floor.
+  assert.ok(Math.abs(low.eye[1] - 0.08) < 1e-6)
+
+  const seen = { ...pose('full_single_P001_front'), view: { turn: 30, rise: 20 } }
+  assert.match(poseText(seen, 'flux'), /three-quarter view, seen from above$/)
+  assert.doesNotMatch(poseText(seen, 'flux'), /front/)
+  assert.equal(turnedWords('侧面', { turn: 40, rise: 0 }, 'flux'), '')
+  assert.equal(turnedWords('俯视', { turn: 0, rise: -30 }, 'flux'), '')
+  assert.ok(!isTurned({ id: 'pair_1', view: { turn: 30, rise: 0 } }) && !isTurned({ id: 'a', view: { turn: 0, rise: 0 } }))
+
+  // Only ComfyUI can turn the picture of the pose.
+  const set = { ...group().sets[0], poses: [seen] }
+  const comfy = { ...DEFAULT_API_CONFIG, activeProvider: 'comfyui' as const, comfyuiParams: { ...DEFAULT_API_CONFIG.comfyuiParams, ...comfyPresetParams('flux2klein_3img') } }
+  assert.deepEqual(shotJob(recipe, comfy, set, seen).recipe.pose!.view, seen.view)
+  assert.ok(!shotJob(recipe, comfy, set, seen).recipe.pose!.adultBody)
+  assert.equal(shotJob(recipe, withKey('gemini'), set, seen).recipe.pose!.view, undefined)
+
+  const all = setAllViews(patchSet(group(), 's', { poses: [{ ...pose('a'), view: { turn: 5, rise: 5, url: 'data:,a' } }, pose('b')] }), 's', { turn: 5, rise: 5, url: 'data:,a' })
+  assert.deepEqual(all.sets[0].poses.map((item) => item.view), [{ turn: 5, rise: 5, url: 'data:,a' }, { turn: 5, rise: 5 }])
+  assert.equal(setAllViews(all, 's').sets[0].poses[1].view, undefined)
+})
+
 test('a room from another camera: same place, new height, gaps where the picture shows nothing', () => {
   const room = measureRoom(roomPoints(), 1200, 800)!
   const body = { tilt: 0, yaw: 0, min: [-0.25, 0, -0.15], max: [0.25, 1.7, 0.15] } as Parameters<typeof steepCamera>[3]
@@ -796,6 +824,11 @@ test('a room from another camera: same place, new height, gaps where the picture
   assert.ok(low.eye[1] < 0.5 && low.eye[1] >= 0.3 && low.axes[2][1] < 0)
   // Both stay on the line between the person and the first camera.
   for (const { eye } of [high, low]) assert.ok(Math.abs(eye[0] * spot.z - eye[2] * spot.x) < 1e-9)
+  // A chosen view goes on from there, or from the height of the first camera, to the right of the person.
+  const turned = steepCamera(room, '正面', spot, body, { turn: 40, rise: 0 }), offset = [turned.eye[0] - spot.x, turned.eye[2] - spot.z]
+  assert.ok(Math.abs((Math.atan2(offset[0], offset[1]) - Math.atan2(-spot.x, -spot.z)) * 180 / Math.PI - 40) < 1e-6)
+  assert.ok(Math.abs(turned.eye[1] - room.eye) < 0.3)
+  assert.ok(steepCamera(room, '仰视', spot, body, { turn: 0, rise: 30 }).eye[1] > low.eye[1])
   // The body sees the camera straight in front, at the same height and distance.
   const seen = seenFrom(body, spot, high)
   assert.ok(Math.abs(seen.eye[0]) < 1e-9 && Math.abs(seen.eye[1] - high.eye[1]) < 1e-9)

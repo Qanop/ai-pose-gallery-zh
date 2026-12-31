@@ -1,5 +1,6 @@
 import { DownloadIcon, LoaderCircleIcon, Maximize2Icon, Minimize2Icon, Redo2Icon, RefreshCwIcon, SunMediumIcon, Undo2Icon, XIcon } from 'lucide-react'
 import { type ReactNode, useCallback, useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useShownTool } from '@/components/common/useShownTool'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
 import { type EditPhoto, type EditStep, redoTo, stepOf, undoTo } from '@/lib/editSteps'
@@ -64,6 +65,7 @@ export function Editor({ config, state, photo, ready, notice }: { config: ApiCon
   const [preview, setPreview] = useState<HTMLCanvasElement | null>(null)
   const [handlers, setHandlers] = useState<Parameters<ToolProps['setHandlers']>[0]>({})
   const [large, setLarge] = useState(false)
+  const rail = useShownTool(state.tool)
   const { view: ToolView } = TOOLS.find(({ id }) => id === state.tool)!
   const undo = undoTo(photo), redo = redoTo(photo)
   const open = useCallback((id?: string) => { if (id) void openStep(photo.id, id) }, [photo.id])
@@ -78,7 +80,7 @@ export function Editor({ config, state, photo, ready, notice }: { config: ApiCon
         else if (mode === 'brush' && pad.canUndo) pad.undo()
         else open(undo)
       } else if (name === 's') { event.preventDefault(); void downloadStep(photo, step) }
-      else if (name === 'enter') { event.preventDefault(); document.querySelector<HTMLButtonElement>('.photo-editor [data-apply]')?.click() }
+      else if (name === 'enter') { event.preventDefault(); document.querySelector<HTMLButtonElement>('.photo-stage [data-apply]')?.click() }
       // Marked text on the page is copied as always.
       else if (name === 'c' && !window.getSelection()?.toString()) { event.preventDefault(); void copyStep(step) }
       return
@@ -119,7 +121,7 @@ export function Editor({ config, state, photo, ready, notice }: { config: ApiCon
           </div>
         </div>
         <div className="grid min-w-0 gap-2.5 @3xl:min-h-0 @3xl:flex-1 @3xl:grid-cols-[4.5rem_minmax(0,1fr)_20rem] @6xl:grid-cols-[4.5rem_minmax(0,1fr)_23rem]">
-          <nav aria-label={t('工具')} className="scroll-quiet order-2 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-(--panel) p-1.5 @3xl:order-none @3xl:flex-col @3xl:self-start @3xl:overflow-y-auto @3xl:max-h-full">
+          <nav ref={rail} aria-label={t('工具')} className="scroll-quiet order-2 flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-(--panel) p-1.5 @3xl:order-none @3xl:flex-col @3xl:self-start @3xl:overflow-y-auto @3xl:max-h-full">
             {TOOLS.map(({ id, label, note, icon: Icon, key: letter }) => (
               <button key={id} type="button" aria-pressed={state.tool === id} title={`${t(note)} (${letter})`} onClick={() => void patchEditor({ tool: id })}
                 className={cn('flex min-h-14 min-w-[4.25rem] shrink-0 flex-col items-center justify-center gap-1 rounded-xl px-1 text-[0.6875rem] font-medium transition outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset @3xl:min-w-0', state.tool === id ? 'bg-primary/18 text-primary' : 'text-muted-foreground hover:bg-background hover:text-foreground')}>

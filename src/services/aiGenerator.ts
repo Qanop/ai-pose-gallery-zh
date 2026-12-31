@@ -8,6 +8,7 @@ import { adultPoseImage, drawnHead, framePicture, outfitPicture, type PosePictur
 import { cutAs, showsFace } from '@/lib/framing'
 import { ROOM_SHOT, withRoomShot } from '@/lib/roomShot'
 import { CLOSE_UP, promptFamily } from '@/lib/shotPrompt'
+import { isTurned } from '@/lib/poseView'
 import { poseImagePath } from '@/lib/recipeImages'
 import { t } from '@/i18n'
 import { activeLoras, fileName, LORA_NODE, lorasFor, loraTitle, withLoras, withLoraWords } from '@/lib/loras'
@@ -734,14 +735,21 @@ async function trackComfyTask(params: {
   }
 }
 
+async function turnedPicture(config: ApiConfig, pose: PoseItem) {
+  const { canReadBodies, turnedPose } = await import('@/services/comfyBody')
+  if (!(await canReadBodies(config))) throw new Error(`[ComfyUI] ${t('改变拍摄角度需要 SAM 3D Body 模型。请安装模型，或在姿势设置中重置拍摄角度。')}`)
+  return turnedPose(config, pose)
+}
+
 /** The pose picture, cut to the shot size. When the head cannot be found, only the prompt asks for that size. */
 async function framedPose(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
-  const url = pose.adultBody ? await adultPoseImage(pose) : poseImagePath(pose)
+  const view = isTurned(pose) ? await turnedPicture(config, pose) : undefined
+  const url = view ? (pose.useDepth ? view.depth : view.url) : pose.adultBody ? await adultPoseImage(pose) : poseImagePath(pose)
   // Two people in one picture do not share a head to frame.
   if (!pose.framing || pose.id.startsWith('pair')) return { url }
   const { width, height } = await loadImage(url)
-  const drawn = () => (pose.fromBody ? null : drawnHead(pose, width, height))
-  const body = () => import('@/services/comfyBody').then(({ headOfPose }) => headOfPose(config, pose, width, height)).catch(() => null)
+  const drawn = () => (pose.fromBody || view ? null : drawnHead(pose, width, height))
+  const body = () => import('@/services/comfyBody').then(({ headOfPose }) => headOfPose(config, pose, width, height, view?.url)).catch(() => null)
   // Only the 3D body knows where the feet are, a drawing gives a good guess.
   const head = cutAs(pose.framing) ? (await drawn()) ?? (await body()) : (await body()) ?? (await drawn())
   return head ? framePicture(url, pose.framing, head, width, height) : { url }

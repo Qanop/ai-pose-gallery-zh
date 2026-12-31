@@ -12,6 +12,7 @@ import { type PosePicture, shotCuts } from '@/lib/poseImage'
 import { type BodyEnds, bodyEnds, drawFigure, foldHiddenLeg, JOINT_COLORS, type Joints, measureFigure, readJoints, turnHead } from '@/lib/bodyFigure'
 import type { PosePhoto } from '@/lib/photoshoot'
 import type { Angle } from '@/lib/poseAngles'
+import { bodyView, isTurned } from '@/lib/poseView'
 import { poseImagePath } from '@/lib/recipeImages'
 import { bestSpot, measureRoom, placeBody, readGlb, ROOM_LOADER, type RoomMesh, roomWorkflow, type RoomSpace, seenFrom } from '@/lib/room'
 import { dimRoom, shading } from '@/lib/relight'
@@ -329,7 +330,7 @@ const placed = new Map<string, Promise<PosePicture>>()
 const uploads = new Map<string, Promise<string>>()
 const views = new Map<string, Promise<string>>()
 const meshes = new Map<string, Promise<RoomMesh>>()
-let preparing: Promise<unknown> = Promise.resolve()
+let preparing: Promise<unknown> = Promise.resolve(), round = 0
 
 export function remember<T>(map: Map<string, Promise<T>>, key: string, make: () => Promise<T>): Promise<T> {
   const known = map.get(key)
@@ -382,9 +383,12 @@ function steepScene(config: ApiConfig, room: PlacedIn, camera: BodyCamera): Prom
   })
 }
 
+/** Not seen from where the picture of the room was taken. */
+const hasOwnView = (pose: PoseItem) => isSteep(pose.角度) || isTurned(pose)
+
 function steepView(config: ApiConfig, pose: PoseItem, body: BodyReading) {
-  if (!isSteep(pose.角度)) return null
-  const camera = steepCamera(pose.room!.space, pose.角度, spotOf(pose.room!, body), body)
+  if (!hasOwnView(pose)) return null
+  const camera = steepCamera(pose.room!.space, pose.角度, spotOf(pose.room!, body), body, isTurned(pose) ? pose.view : undefined)
   return { camera, scene: () => steepScene(config, pose.room!, camera) }
 }
 
@@ -396,17 +400,31 @@ function headIn({ ends }: ReadBody, camera: BodyCamera, width: number, height: n
   return { ...spot(ends.head), hips: spot(ends.hips), knees: ends.knees.map(spot), feet: ends.feet.map(spot) }
 }
 
+/** Joints for a live picture of the pose, and the size that its cameras need. */
+export const poseFigure = async (config: ApiConfig, pose: PoseItem): Promise<Pick<ReadBody, 'joints' | 'body'>> => bodyOf(config, pose)
+
+const turned = new Map<string, Promise<{ url: string; depth: string }>>()
+/** The pose picture and its depth map from the chosen view. */
+export async function turnedPose(config: ApiConfig, pose: PoseItem): Promise<{ url: string; depth: string }> {
+  if (!isTurned(pose)) throw new Error('No view')
+  const { view } = pose
+  return remember(turned, `${server(config)}|${poseImagePath(pose, false)}|${view.turn}|${view.rise}`, async () => {
+    const read = await bodyOf(config, pose)
+    return (await bodyCards(config, read, [bodyView(read.body, view)]))[0]
+  })
+}
+
 /** Where the head is in a pose picture that is no line drawing. The 3D body is seen like in the picture and laid over it. */
-export async function headOfPose(config: ApiConfig, pose: PoseItem, width: number, height: number): Promise<HeadSpot | null> {
+export async function headOfPose(config: ApiConfig, pose: PoseItem, width: number, height: number, shown = poseImagePath(pose, false)): Promise<HeadSpot | null> {
   if (!(await canReadBodies(config))) return null
   const read = await bodyOf(config, pose)
   const { min, max } = read.body
   const size = Math.hypot(...max.map((value, i) => value - min[i]))
-  const camera = orbit(middleOf(min, max), 0, read.body.tilt, 4, Math.min(90, size * 18))
+  const camera = isTurned(pose) ? bodyView(read.body, pose.view) : orbit(middleOf(min, max), 0, read.body.tilt, 4, Math.min(90, size * 18))
   const view = { width: 480, height: 640 }
   const [body, picture] = await Promise.all([
     renderBody(config, read, { view: { camera, ...view } }).then((images) => pixels(images.view)),
-    pixels(poseImagePath(pose, false), 640),
+    pixels(shown, 640),
   ])
   const [from, to] = [bodyBox(body), bodyBox(picture)]
   if (!from || !to) return null
@@ -508,7 +526,7 @@ function framed({ framing }: PoseItem, head: HeadSpot, width: number, height: nu
   return { cut: wide, seen: closeUp ? { x: wide.x + closeUp.x * wide.width, y: wide.y + closeUp.y * wide.height, width: closeUp.width * wide.width, height: closeUp.height * wide.height } : wide }
 }
 
-const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([pose.framing, poseImagePath(pose, false), pose.角度, room!.id, room!.url.length, room!.spot, room!.light])
+const placedKey = ({ room, ...pose }: PoseItem) => JSON.stringify([pose.framing, pose.view?.turn, pose.view?.rise, poseImagePath(pose, false), pose.角度, room!.id, room!.url.length, room!.spot, room!.light])
 const placeOnce = (config: ApiConfig, pose: PoseItem) => remember(placed, `${config.providers.comfyui.baseUrl}|${placedKey(pose)}`, () => place(config, pose))
 
 /**
@@ -516,14 +534,18 @@ const placeOnce = (config: ApiConfig, pose: PoseItem) => remember(placed, `${con
  * model as rarely as possible. A pose that fails reports it when its own shot starts.
  */
 export function prepareRoomPoses(config: ApiConfig, poses: PoseItem[]) {
+  const mine = round
+  const each = async (work: (pose: PoseItem) => Promise<unknown>) => { for (const pose of poses) if (mine === round) await work(pose).catch(() => {}) }
   preparing = preparing.then(async () => {
-    if (poses.some((pose) => isSteep(pose.角度))) {
-      for (const pose of poses) await bodyOf(config, pose).catch(() => {})
-      for (const pose of poses) await bodyOf(config, pose).then(({ body }) => steepView(config, pose, body)?.scene()).catch(() => {})
+    if (poses.some(hasOwnView)) {
+      await each((pose) => bodyOf(config, pose))
+      await each((pose) => bodyOf(config, pose).then(({ body }) => steepView(config, pose, body)?.scene()))
     }
-    for (const pose of poses) await placeOnce(config, pose).catch(() => {})
+    await each((pose) => placeOnce(config, pose))
   })
 }
+/** After a burst was cancelled, only the shot that is being made still needs its place. */
+export const stopPreparing = () => { round++ }
 
 /** The pose as a figure on white, seen like in its scene, and the scene to put the person into at the size they really have there. */
 export async function roomPoseImage(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {

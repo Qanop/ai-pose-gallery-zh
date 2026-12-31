@@ -1,6 +1,7 @@
 // The measured scene from another camera: higher or lower than the one that took the picture. The picture is laid
 // over the measured surfaces and drawn again. What the first camera could not see stays empty, for the image model to fill.
 import { type BodyCamera, type BodyReading, cross, dot, lookAt, type Mat3, unit, type Vec3 } from '@/lib/bodyCamera'
+import { type PoseView, SAME_VIEW } from '@/lib/poseView'
 import { floorAt, project, roomAxes, type RoomMesh, type RoomSpace, type Spot } from '@/lib/room'
 
 export interface Pixels { data: Uint8ClampedArray; width: number; height: number }
@@ -21,8 +22,11 @@ const SHAPE = 3 / 4
 const STEP = 0.3
 const inSteps = (size: number) => Math.ceil(size / STEP - 0.01) * STEP
 
-/** Above or below the person, on the same line as the first camera, so most of what it sees was in the picture. In room coordinates. */
-export function steepCamera(room: RoomSpace, angle: SteepAngle, spot: Spot, body: BodyReading): BodyCamera {
+/**
+ * Above or below the person, on the same line as the first camera, so most of what it sees was in the picture. In room
+ * coordinates. A chosen view moves it on from there, or from the height of the first camera.
+ */
+export function steepCamera(room: RoomSpace, angle: string, spot: Spot, body: BodyReading, { turn, rise }: PoseView = SAME_VIEW): BodyCamera {
   const [w, h, d] = [0, 1, 2].map((i) => body.max[i] - body.min[i])
   const size = inSteps(h)
   // From above, a body that lies towards the camera takes up height in the picture too.
@@ -31,11 +35,13 @@ export function steepCamera(room: RoomSpace, angle: SteepAngle, spot: Spot, body
   const distance = Math.max(angle === HIGH_ANGLE ? 2.6 : 2.4, needed / 2 / lens)
   const target: Vec3 = [spot.x, size / 2, spot.z]
   const highest = Math.max(room.top - CEILING_GAP, room.eye + 0.6)
-  const pitch = ((angle === HIGH_ANGLE ? HIGH : LOW) * Math.PI) / 180
+  const level = (Math.atan2(room.eye - target[1], Math.hypot(spot.x, spot.z) || 1) * 180) / Math.PI
+  const pitch = (Math.min(85, (angle === HIGH_ANGLE ? HIGH : angle === LOW_ANGLE ? LOW : level) + rise) * Math.PI) / 180
   const y = Math.min(highest, Math.max(LOWEST_EYE, target[1] + Math.sin(pitch) * distance))
   const flat = Math.hypot(spot.x, spot.z) || 1
   const away = Math.sqrt(Math.max(0.5, distance ** 2 - (y - target[1]) ** 2)) / flat
-  const eye: Vec3 = [spot.x - spot.x * away, y, spot.z - spot.z * away]
+  const [ox, oz, a] = [-spot.x * away, -spot.z * away, (turn * Math.PI) / 180]
+  const eye: Vec3 = [spot.x + ox * Math.cos(a) + oz * Math.sin(a), y, spot.z + oz * Math.cos(a) - ox * Math.sin(a)]
   // Closer than twice the lens of the picture, the room would get too blurry.
   const half = Math.max(lens / 2, Math.min(lens, needed / 2 / distance))
   return { eye, axes: lookAt(eye, target), fov: (2 * Math.atan(half) * 180) / Math.PI }
@@ -114,6 +120,8 @@ function copyPixel(picture: Pixels, x: number, y: number, to: Uint8ClampedArray,
 const wrap = (value: number, length: number) => ((value % length) + length) % length
 /** How much of the visible floor is repeated, in meters. */
 const FLOOR_REPEAT = 1.2
+/** Boards do not go on across the edge of a repeat. This much stays empty on both sides, so the image model joins them. */
+const SEAM = 0.07
 const FLOOR_CELL = 8
 
 /**
@@ -144,7 +152,9 @@ function layFloor(seen: Pixels, picture: Pixels, positions: Float32Array, room: 
     const [fx, fz] = [camera.eye[0] + dx * far, camera.eye[2] + dz * far]
     // Only the part that lies before the picture; elsewhere something stood in front of the floor.
     if (fz <= edge.z) continue
-    const z = edge.z - FLOOR_REPEAT + wrap(fz - edge.z, FLOOR_REPEAT)
+    const along = wrap(fz - edge.z, FLOOR_REPEAT)
+    if (Math.min(along, FLOOR_REPEAT - along) < SEAM) continue
+    const z = edge.z - FLOOR_REPEAT + along
     const side = ((room.width / 2 / room.focal) * -z) * 0.97
     const [px, py] = project(room, [wrap(fx + side, 2 * side) - side, 0, z])
     const cell = Math.floor((py * scale) / FLOOR_CELL) * columns + Math.floor((px * scale) / FLOOR_CELL)

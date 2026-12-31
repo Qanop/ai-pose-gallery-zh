@@ -22,6 +22,9 @@ export function poseThumbPath(pose: PoseItem, useDepth = Boolean(pose.useDepth))
   return raw
 }
 
+/** What a pose of a group will look like: from the chosen view, when there is one. */
+export const shownPose = (pose: PoseItem) => pose.view?.url ?? poseThumbPath(pose)
+
 export function poseImagePath(pose: PoseItem, useDepth = Boolean(pose.useDepth)): string {
   if (pose.source === 'custom') return (useDepth && pose.深度图) || pose.原图
   const raw = pose.原图 || pose.缩略图

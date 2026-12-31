@@ -1,6 +1,7 @@
 import { ChevronDownIcon } from 'lucide-react'
-import type { ReactNode } from 'react'
+import { type ReactNode, useContext } from 'react'
 import { cn } from '@/lib/utils'
+import { InPanel } from './inPanel'
 
 export interface Fold {
   open: boolean
@@ -11,6 +12,15 @@ export interface Fold {
 
 // 设置页的分组卡片
 export function Section({ id, step, title, desc, actions, fold, children, className }: { id?: string; /** Its place in a series of steps. */ step?: number; title: string; desc?: string; actions?: ReactNode; fold?: Fold; children: ReactNode; className?: string }) {
+  const inPanel = useContext(InPanel)
+  if (inPanel) return (
+    <section id={id} className="@container/section min-w-0">
+      <h2 className="text-xl font-semibold tracking-tight">{title}</h2>
+      {desc && <p className="mt-1.5 text-[0.8125rem] leading-relaxed text-pretty text-muted-foreground">{desc}</p>}
+      {actions && <div className="mt-4 flex flex-wrap items-center gap-1.5">{actions}</div>}
+      <div className={cn('mt-5 grid min-w-0 gap-5', className)}>{children}</div>
+    </section>
+  )
   const closed = fold !== undefined && !fold.open
   const text = closed ? fold.summary : desc
   return (

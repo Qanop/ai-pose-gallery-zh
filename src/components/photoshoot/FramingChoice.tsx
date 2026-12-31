@@ -17,7 +17,7 @@ export function FramingFigure({ framing, className }: { framing?: Framing; class
   return (
     <svg viewBox={`0 0 ${PAGE.width} ${PAGE.height}`} aria-hidden className={className}>
       <g transform="translate(67.5 5)" className="fill-current opacity-60"><path d={BODY} /><ellipse cx={0} cy={11.5} rx={8.5} ry={11.5} /></g>
-      <rect {...cut} rx={4} className="fill-emerald-500/40 stroke-emerald-500" strokeWidth={6} />
+      <rect {...cut} rx={4} className="fill-(--pick)/40 stroke-(--pick)" strokeWidth={6} />
     </svg>
   )
 }
@@ -44,11 +44,11 @@ export function FramingSelect({ label, value, placeholder, onChange, className }
 /** All sizes at once, each with a drawing. */
 export function FramingTiles({ label, value, onChange }: Props) {
   return (
-    <div role="group" aria-label={label} className="grid grid-cols-3 gap-2 sm:grid-cols-4">
+    <div role="group" aria-label={label} className="grid grid-cols-3 gap-2">
       {[undefined, ...FRAMINGS].map((framing) => {
         const on = (framing ?? 'full') === value
         return (
-          <button key={framing ?? 'full'} type="button" aria-pressed={on} onClick={() => onChange(framing)} className={cn('flex min-w-0 flex-col items-center gap-1.5 rounded-lg bg-muted p-2 text-center text-xs leading-tight ring-inset transition', on ? 'font-medium ring-3 ring-emerald-500' : 'text-muted-foreground hover:text-foreground hover:ring-2 hover:ring-foreground/40')}>
+          <button key={framing ?? 'full'} type="button" aria-pressed={on} onClick={() => onChange(framing)} className={cn('flex min-w-0 flex-col items-center gap-1.5 rounded-xl bg-background p-2 text-center text-xs leading-tight ring-inset transition', on ? 'font-medium ring-3 ring-(--pick)' : 'text-muted-foreground hover:text-foreground hover:ring-2 hover:ring-foreground/40')}>
             <FramingFigure framing={framing} className="h-20 w-auto overflow-visible" />
             <span>{framing ? framingText(framing) : t('全身')}</span>
           </button>

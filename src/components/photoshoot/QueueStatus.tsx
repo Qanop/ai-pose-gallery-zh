@@ -12,7 +12,7 @@ export function QueueStatus() {
   return (
     <>
       <BatchStatus />
-      {jobs.length > 0 && generationProgress && <p className="text-xs text-muted-foreground">{generationProgress.percent === undefined ? t('正在执行工作流…') : t('当前步骤 {n}%', { n: generationProgress.percent })}</p>}
+      {jobs.length > 0 && generationProgress && <p className="text-xs text-muted-foreground">{generationProgress.stage === 'upload' ? t('正在准备姿势与场景，连拍会先准备好全部姿势。') : generationProgress.percent === undefined ? t('正在执行工作流…') : t('当前步骤 {n}%', { n: generationProgress.percent })}</p>}
       <p className="text-xs text-muted-foreground">{t('可以切换页面；刷新会清空尚未提交的图片，已完成的不受影响。')}</p>
     </>
   )

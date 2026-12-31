@@ -6,6 +6,7 @@ import { type LightReading, type LightSetup, lightWords } from '@/lib/lightSetup
 import { blendPrompt, WHITE_ROOM } from '@/lib/roomShot'
 import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
+import { isTurned, type PoseView } from '@/lib/poseView'
 import { poseTitle } from '@/lib/poseDescription'
 import { poseHasDepth } from '@/lib/recipeImages'
 import { canBeAdult, hasOutfitImage, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, isOldTwoStep, SCENE_NODE, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine, withoutLightWords } from '@/lib/shotPrompt'
@@ -205,6 +206,12 @@ export function setAllFraming(state: PhotoshootState, id: string, framing?: Fram
   return set ? patchSet(state, id, { poses: set.poses.map((pose) => ({ ...pose, framing })) }) : state
 }
 
+/** The small picture belongs to one pose, so the others get theirs when they are opened. */
+export function setAllViews(state: PhotoshootState, id: string, view?: PoseView): PhotoshootState {
+  const set = state.sets.find((item) => item.id === id)
+  return set ? patchSet(state, id, { poses: set.poses.map((pose) => ({ ...pose, view: view && (pose.view?.turn === view.turn && pose.view.rise === view.rise ? pose.view : { turn: view.turn, rise: view.rise }) })) }) : state
+}
+
 export function setAllDepth(state: PhotoshootState, id: string, useDepth: boolean): PhotoshootState {
   const set = state.sets.find((item) => item.id === id)
   return set ? patchSet(state, id, { poses: set.poses.map((pose) => ({ ...pose, useDepth: useDepth && poseHasDepth(pose) })) }) : state
@@ -330,7 +337,9 @@ function fillGroupPrompt(template: string, recipe: RecipeState, config: ApiConfi
 }
 
 /** `prompt` replaces the group's prompt for this shot only; `fixOf` is the shot it should improve. */
-export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, pose: PoseItem, prompt?: string, fixOf?: string): GenerationJob {
+export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, chosen: PoseItem, prompt?: string, fixOf?: string): GenerationJob {
+  // Other services get the picture of the pose as it is, and words about another view would contradict it.
+  const pose = config.activeProvider === 'comfyui' ? chosen : { ...chosen, view: undefined }
   const family = promptFamily(config)
   // An own prompt may contain slots too, for example when it was copied from the group.
   const full = prompt === undefined || isOldTwoStep(prompt) ? groupShotPrompt(recipe, config, set, pose) : fillGroupPrompt(prompt, recipe, config, set, pose)
@@ -342,7 +351,7 @@ export function shotJob(recipe: RecipeState, config: ApiConfig, set: PoseSet, po
     label: pose.姿势名称,
     recipe: {
       ...withScene(recipe, config, set),
-      pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' && !pose.fromBody && !room, ...(room && { room }) },
+      pose: { ...pose, adultBody: canBeAdult(config) && set.body !== 'drawing' && !pose.fromBody && !isTurned(pose) && !room, ...(room && { room }) },
       ...(scene && !room && family === 'flux' && {
         workflowImages: { [SCENE_NODE]: { id: scene.id, name: scene.name, url: scene.url } },
         workflowImagesIdentity: workflowIdentity(ordered.comfyuiParams.workflowJson),

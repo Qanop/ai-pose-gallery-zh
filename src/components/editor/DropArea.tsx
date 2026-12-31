@@ -1,10 +1,10 @@
 import { ImagePlusIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
+import '@/components/common/stage.css'
 import { t } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { addFiles } from '@/store/editorStore'
 import type { ApiConfig } from '@/types/gallery'
-import './editor.css'
 import { isTyping } from './keys'
 
 const hasFiles = (event: React.DragEvent) => event.dataTransfer.types.includes('Files')
@@ -20,7 +20,7 @@ export function DropArea({ config, className, children }: { config: ApiConfig; c
   })
   useEffect(() => { const listen = (event: ClipboardEvent) => paste(event); window.addEventListener('paste', listen); return () => window.removeEventListener('paste', listen) }, [])
   return (
-    <section aria-label={t('照片编辑台')} className={cn('photo-editor dark @container relative isolate min-w-0 overflow-clip bg-(--stage) text-foreground', className)}
+    <section aria-label={t('照片编辑台')} className={cn('photo-stage dark @container relative isolate min-w-0 overflow-clip bg-(--stage) text-foreground', className)}
       onDragEnter={(event) => { if (hasFiles(event)) { depth.current++; setOver(true) } }}
       onDragLeave={(event) => { if (hasFiles(event) && --depth.current <= 0) { depth.current = 0; setOver(false) } }}
       onDragOver={(event) => { if (hasFiles(event)) event.preventDefault() }}

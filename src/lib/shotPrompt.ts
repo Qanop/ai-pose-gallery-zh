@@ -3,6 +3,7 @@ import { englishPoseName, englishTerm } from '@/i18n'
 import { cutAs, framedText, type Framing, withoutShoes } from '@/lib/framing'
 import { workflowIdentity } from '@/lib/comfyWorkflowParameters'
 import { outfitWords } from '@/lib/outfitWords'
+import { isTurned, turnedWords } from '@/lib/poseView'
 import { bodyWords, headSide, seenFromSide } from '@/lib/poseWords'
 import { buildRecipePrompt, effectiveRecipe, PHOTO_STYLES } from '@/services/aiShared'
 import type { ApiConfig, PoseItem, RecipeState } from '@/types/gallery'
@@ -171,13 +172,14 @@ const viewWords = (angle: string) => {
 }
 
 export function poseText(pose: PoseItem, family: PromptFamily = 'default'): string {
+  const view = isTurned(pose) ? turnedWords(pose.角度, pose.view, family, seenFromSide(pose.id)) : undefined
   if (pose.source === 'custom' || pose.姿势说明?.trim()) {
-    const angle = pose.source === 'custom' && pose.角度 ? (family === 'flux' ? viewWords(pose.角度) : pose.角度) : ''
+    const angle = view ?? (pose.source === 'custom' && pose.角度 ? (family === 'flux' ? viewWords(pose.角度) : pose.角度) : '')
     return [pose.姿势说明?.trim(), angle].filter(Boolean).join(family === 'flux' ? ', ' : '，')
   }
-  if (family === 'default') return [pose.姿势名称, pose.角度].filter(Boolean).join('，')
+  if (family === 'default') return [pose.姿势名称, view ?? pose.角度].filter(Boolean).join('，')
   const body = bodyWords(pose.id)
-  return [...(body ? [body] : [BODY_POSITIONS[pose.分类], englishPoseName(pose)]), seenFromSide(pose.id) ? 'side view' : pose.角度 && viewWords(pose.角度)].filter(Boolean).join(', ')
+  return [...(body ? [body] : [BODY_POSITIONS[pose.分类], englishPoseName(pose)]), view ?? (seenFromSide(pose.id) ? 'side view' : pose.角度 && viewWords(pose.角度))].filter(Boolean).join(', ')
 }
 
 /** A line whose slot stays empty is left out, so nothing in the prompt points at missing information. */
@@ -208,7 +210,7 @@ export function scenePictureText(family: PromptFamily, number: number, words: st
 
 export function fillShotPrompt(template: string, pose: PoseItem, scene: string, family: PromptFamily, light = ''): string {
   const place = scene.trim() || (family === 'flux' ? 'plain light gray studio background' : '')
-  const side = family === 'flux' && !cutAs(pose.framing) ? headSide(pose.id) : ''
+  const side = family === 'flux' && !cutAs(pose.framing) && !isTurned(pose) ? headSide(pose.id) : ''
   return fillSlots(template, { [POSE_SLOT]: [framedText(poseText(pose, family), pose.framing, family), side].filter(Boolean).join('. '), [SCENE_SLOT]: place, [LIGHT_SLOT]: light })
 }
 

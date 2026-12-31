@@ -6,7 +6,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { poseName, t } from '@/i18n'
 import { groupShotPrompt, type PoseSet, promptStillFits, type Shot, shotJob } from '@/lib/photoshoot'
-import { poseImagePath, referenceImageUrl } from '@/lib/recipeImages'
+import { shownPose, referenceImageUrl } from '@/lib/recipeImages'
 import { promptFamily } from '@/lib/shotPrompt'
 import { useShotImage } from '@/store/photoshootStore'
 import { recordPrompt } from '@/store/promptVersionStore'
@@ -38,7 +38,7 @@ export function FixShotDialog({ shot, set, pose, start, onClose }: Props) {
         <DialogHeader><DialogTitle className="pr-8 text-base">{t('修正成片：{name}', { name: poseName(pose) })}</DialogTitle></DialogHeader>
         <div className="grid min-w-0 gap-4 sm:grid-cols-[260px_minmax(0,1fr)]">
           <div className="grid grid-cols-2 content-start gap-2 sm:grid-cols-1">
-            <img src={referenceImageUrl(poseImagePath(pose))} alt={t('目标姿势')} className="aspect-3/4 w-full rounded-xl bg-white object-contain" />
+            <img src={referenceImageUrl(shownPose(pose))} alt={t('目标姿势')} className="aspect-3/4 w-full rounded-xl bg-white object-contain" />
             {imageUrl ? <img src={imageUrl} alt={t('当前成片')} className="aspect-3/4 w-full rounded-xl bg-muted object-contain" /> : <Skeleton className="aspect-3/4 w-full rounded-xl" />}
           </div>
           <div className="grid min-w-0 content-start gap-3">
