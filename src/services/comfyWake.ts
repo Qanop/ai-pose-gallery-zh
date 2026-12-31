@@ -51,6 +51,7 @@ async function wake() {
     toast.success(t('电脑已唤醒，ComfyUI 已连接'), { id: TOAST_ID })
     awakeListeners.forEach((listener) => listener())
   } else if (shown) toast.dismiss(TOAST_ID)
+  if (state === 'refused') throw new ComfyAsleepError(t('唤醒助手拒绝了本机的请求，电脑没有被唤醒。请在助手的允许列表中加入本机。'))
   if (state === 'silent') throw new ComfyAsleepError(t('已发送唤醒信号，但 ComfyUI 没有响应。请确认：那台电脑接着电源和网线，本机连着同一个家庭网络，并且 ComfyUI 正在运行。'))
 }
 

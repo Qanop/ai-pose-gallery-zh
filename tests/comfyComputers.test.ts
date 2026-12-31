@@ -25,6 +25,15 @@ test('an address can be typed the short way', () => {
   for (const wrong of ['', 'two words', 'ftp://192.0.2.10', 'http://user:pass@192.0.2.10']) assert.throws(() => comfyAddress(wrong), /address/)
 })
 
+test('a computer can be woken through a helper alone', () => {
+  const dir = folder(), file = path.join(dir, 'dev.local.json')
+  fs.writeFileSync(file, JSON.stringify({ computers: [{ name: 'A', url: '192.0.2.10', wake: { mac: '', helper: '192.0.2.20' } }] }))
+  let body = ''
+  comfyComputers(file, '').handle({ method: 'GET', url: '/api/comfy-computers', headers: {} } as never, { setHeader() {}, end: (text: string) => { body = text } } as never)
+  assert.deepEqual(JSON.parse(body).computers[0].wake, { helper: 'http://192.0.2.20:11436' })
+  fs.rmSync(dir, { recursive: true })
+})
+
 test('the broadcast address follows from the own address', () => {
   assert.equal(broadcastOf('192.0.2.17', '255.255.255.0'), '192.0.2.255')
   assert.equal(broadcastOf('10.1.2.3', '255.255.252.0'), '10.1.3.255')
@@ -59,6 +68,8 @@ test('computers can be saved and switched while the dev server runs', async () =
     assert.equal((await fetch(`${site}/api/comfy-computers`, { headers: { origin: 'https://example.com' } })).status, 403, 'another website cannot read the list')
     const wrong = await put({ computers: [{ name: 'A', url: first.url, wake: { mac: '12' } }], active: 0 })
     assert.deepEqual([wrong.status, (await wrong.json()).field], [400, 'mac'])
+    const badHelper = await put({ computers: [{ name: 'A', url: first.url, wake: { helper: 'two words' } }], active: 0 })
+    assert.deepEqual([badHelper.status, (await badHelper.json()).field], [400, 'helper'])
     assert.equal((await put({ computers, active: 5 })).status, 400)
     assert.equal((await via()).name, 'first', 'a refused change changes nothing')
 

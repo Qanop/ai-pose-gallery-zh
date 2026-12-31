@@ -16,6 +16,7 @@ const WRONG: Record<ComputerField, string> = {
   name: '请填写名称',
   url: '地址无法识别。例如：192.0.2.10 或 http://192.0.2.10:8188',
   mac: 'MAC 地址无法识别。例如：00:11:22:33:44:55',
+  helper: '地址无法识别。例如：192.0.2.20 或 http://192.0.2.20:11436',
 }
 
 /** Which computer runs ComfyUI. Shown only where the dev server answers; a published site connects by address alone. */
@@ -96,11 +97,12 @@ function ComputerForm({ computer, saving, onSave, onCancel }: { computer?: Comfy
   const [name, setName] = useState(computer?.name ?? '')
   const [url, setUrl] = useState(computer?.url ?? '')
   const [mac, setMac] = useState(computer?.wake?.mac ?? '')
+  const [helper, setHelper] = useState(computer?.wake?.helper ?? '')
   const [wrong, setWrong] = useState<ComputerField>()
   const submit = async (event: FormEvent) => {
     event.preventDefault()
     setWrong(undefined)
-    setWrong(await onSave({ name, url, ...(mac.trim() && { wake: { ...computer?.wake, mac } }) }))
+    setWrong(await onSave({ name, url, ...((mac.trim() || helper.trim()) && { wake: { ...computer?.wake, mac, helper } }) }))
   }
   const problem = (field: ComputerField) => wrong === field && <p role="alert" className="text-xs text-destructive">{t(WRONG[field])}</p>
   return (
@@ -108,6 +110,7 @@ function ComputerForm({ computer, saving, onSave, onCancel }: { computer?: Comfy
       <Field label={t('名称')} htmlFor="computer-name"><Input id="computer-name" autoFocus maxLength={60} value={name} aria-invalid={wrong === 'name'} placeholder={t('例如：笔记本')} onChange={(event) => setName(event.target.value)} />{problem('name')}</Field>
       <Field label={t('IP 地址')} htmlFor="computer-url" hint={t('局域网或 VPN 内的地址。不写端口时使用 8188。')}><Input id="computer-url" value={url} aria-invalid={wrong === 'url'} placeholder="192.0.2.10:8188" autoCapitalize="none" spellCheck={false} className="font-mono" onChange={(event) => setUrl(event.target.value)} />{problem('url')}</Field>
       <Field label={t('MAC 地址（可选，用于自动唤醒）')} htmlFor="computer-mac" hint={t('在那台 Windows 电脑上运行 ipconfig /all，取有线网卡的“物理地址”。留空则不唤醒。')}><Input id="computer-mac" value={mac} aria-invalid={wrong === 'mac'} placeholder="00:11:22:33:44:55" autoCapitalize="none" spellCheck={false} className="font-mono" onChange={(event) => setMac(event.target.value)} />{problem('mac')}</Field>
+      <Field label={t('唤醒助手（可选，不在家时使用）')} htmlFor="computer-helper" hint={t('家中服务器上唤醒代理的地址。唤醒信号不能穿过 VPN，由它在家里代发。')}><Input id="computer-helper" value={helper} aria-invalid={wrong === 'helper'} placeholder="http://192.0.2.20:11436" autoCapitalize="none" spellCheck={false} className="font-mono" onChange={(event) => setHelper(event.target.value)} />{problem('helper')}</Field>
       <div className="flex items-end gap-2">
         <Button type="submit" className="min-h-11" disabled={saving}>{t('保存')}</Button>
         <Button type="button" variant="outline" className="min-h-11" disabled={saving} onClick={onCancel}>{t('取消')}</Button>

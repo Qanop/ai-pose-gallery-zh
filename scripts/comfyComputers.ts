@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { isIPv4 } from 'node:net'
-import { createWaker, isListening, isOwnPage, magicPacket, sendWake, type WakeSettings } from './wakeComfy.ts'
+import { createWaker, isListening, isOwnPage, magicPacket, signal, type WakeSettings } from './wakeComfy.ts'
 
 export interface Computer { name: string; url: string; wake?: WakeSettings }
 /** `comfyuiUrl` and `wake` are the short form for one computer; the settings page writes `computers` and `active`. */
@@ -10,7 +10,7 @@ interface DevSettings { port?: number; comfyuiUrl?: string; wake?: WakeSettings;
 
 /** Tells the settings page which field is wrong. */
 export class ComputerError extends Error {
-  readonly field: 'name' | 'url' | 'mac' | 'broadcast' | 'list'
+  readonly field: 'name' | 'url' | 'mac' | 'broadcast' | 'helper' | 'list'
   constructor(field: ComputerError['field'], message: string) {
     super(`dev.local.json: ${message}`)
     this.field = field
@@ -18,13 +18,13 @@ export class ComputerError extends Error {
 }
 
 /** Accepts what people type: an IP, an IP with a port or a full address. */
-export function comfyAddress(text: string): string {
+export function comfyAddress(text: string, port = '8188', field: 'url' | 'helper' = 'url'): string {
   const typed = text.trim()
   const full = /^[a-z][a-z\d+.-]*:\/\//i.test(typed)
   let url: URL | undefined
   try { url = new URL(full ? typed : `http://${typed}`) } catch { /* Reported below. */ }
-  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || /\s/.test(typed)) throw new ComputerError('url', 'the address must look like http://192.0.2.10:8188')
-  if (!full && !/:\d+\/?$/.test(typed)) url.port = '8188'
+  if (!url || !/^https?:$/.test(url.protocol) || url.username || url.password || /\s/.test(typed)) throw new ComputerError(field, `the address must look like http://192.0.2.10:${port}`)
+  if (!full && !/:\d+\/?$/.test(typed)) url.port = port
   return url.origin
 }
 
@@ -33,11 +33,13 @@ function checked(computer: Computer): Computer {
   if (!name) throw new ComputerError('name', 'every computer needs a name')
   const url = comfyAddress(String(computer.url ?? ''))
   const mac = String(computer.wake?.mac ?? '').trim()
-  if (!mac) return { name, url }
+  const typedHelper = String(computer.wake?.helper ?? '').trim()
+  const helper = typedHelper && comfyAddress(typedHelper, '11436', 'helper')
+  if (!mac) return { name, url, ...(helper && { wake: { helper } }) }
   try { magicPacket(mac) } catch { throw new ComputerError('mac', 'wake.mac must look like 00:11:22:33:44:55') }
   const broadcast = computer.wake?.broadcast?.trim()
   if (broadcast && !isIPv4(broadcast)) throw new ComputerError('broadcast', 'wake.broadcast must look like 192.0.2.255')
-  return { name, url, wake: { mac, ...(broadcast && { broadcast }) } }
+  return { name, url, wake: { mac, ...(broadcast && { broadcast }), ...(helper && { helper }) } }
 }
 
 const isThisComputer = (address = '') => /^(::1|(::ffff:)?127\.\d+\.\d+\.\d+)$/.test(address)
@@ -56,7 +58,7 @@ export function comfyComputers(file: string, typedUrl = process.env.COMFYUI_URL)
 
   const newWaker = () => {
     const { url, wake } = current()
-    return createWaker({ isUp: () => isListening(url), send: wake && (() => sendWake(wake)) })
+    return createWaker({ isUp: () => isListening(url), send: wake && (() => signal(wake)) })
   }
   let wakeCurrent = newWaker()
 

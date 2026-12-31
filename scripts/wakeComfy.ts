@@ -4,9 +4,11 @@ import { connect } from 'node:net'
 import { networkInterfaces } from 'node:os'
 
 /** `broadcast` is only needed for a network this computer reaches in an unusual way: its own networks are found by themselves. */
-export interface WakeSettings { mac: string; broadcast?: string }
-/** 'off': nothing to wake is set up; 'silent': the signal was sent, but ComfyUI did not answer in time. */
-export type WakeState = 'awake' | 'silent' | 'off'
+interface Packet { mac: string; broadcast?: string }
+/** `helper` is the address of a small server at home that sends the signal there: it does not travel through a VPN. */
+export interface WakeSettings extends Partial<Packet> { helper?: string }
+/** 'off': nothing to wake is set up; 'silent': the signal was sent, but ComfyUI did not answer in time; 'refused': the helper does not serve this computer. */
+export type WakeState = 'awake' | 'silent' | 'refused' | 'off'
 
 const EVERYONE = '255.255.255.255'
 
@@ -24,7 +26,7 @@ export function magicPacket(mac: string): Buffer {
 }
 
 /** Never fails: away from home there may be no such network, and then nobody answers. */
-export function sendWake({ mac, broadcast }: WakeSettings, port = 9): Promise<void> {
+export function sendWake({ mac, broadcast }: Packet, port = 9): Promise<void> {
   const packet = magicPacket(mac)
   const targets = [...new Set([...(broadcast ? [broadcast] : []), ...ownNetworks(), EVERYONE])]
   return new Promise((resolve) => {
@@ -39,6 +41,20 @@ export function sendWake({ mac, broadcast }: WakeSettings, port = 9): Promise<vo
   })
 }
 
+/** Asks the helper for one signal. Never fails: at home the own signal may be enough. */
+export async function askHelper(helper: string): Promise<'refused' | undefined> {
+  try {
+    const { status } = await fetch(`${helper}/proxy/poke`, { method: 'POST', redirect: 'error', signal: AbortSignal.timeout(4000) })
+    return status === 401 || status === 403 ? 'refused' : undefined
+  } catch { return undefined }
+}
+
+/** The own signal and the one of the helper, whichever are set up. */
+export async function signal({ mac, broadcast, helper }: WakeSettings): Promise<'refused' | undefined> {
+  const [answer] = await Promise.all([helper && askHelper(helper), mac && sendWake({ mac, broadcast })])
+  return answer || undefined
+}
+
 export function isListening(url: string, timeoutMs = 1500): Promise<boolean> {
   const { hostname, port, protocol } = new URL(url)
   return new Promise((resolve) => {
@@ -50,20 +66,22 @@ export function isListening(url: string, timeoutMs = 1500): Promise<boolean> {
   })
 }
 
-interface Waker { isUp: () => Promise<boolean>; send?: () => Promise<void>; limitMs?: number; everyMs?: number }
+interface Waker { isUp: () => Promise<boolean>; send?: () => Promise<'refused' | void>; limitMs?: number; refusedMs?: number; everyMs?: number }
 /** Repeats the signal until ComfyUI answers: a sleeping network card can miss a single one. Calls at the same time share one attempt. */
-export function createWaker({ isUp, send, limitMs = 60_000, everyMs = 3000 }: Waker): () => Promise<WakeState> {
+export function createWaker({ isUp, send, limitMs = 60_000, refusedMs = 20_000, everyMs = 3000 }: Waker): () => Promise<WakeState> {
   let running: Promise<WakeState> | null = null
   const wake = async (): Promise<WakeState> => {
     if (!send) return 'off'
     if (await isUp()) return 'awake'
-    const until = Date.now() + limitMs
-    while (Date.now() < until) {
-      await send()
+    const start = Date.now()
+    let refused = false
+    // After a refusal only the own signal is left, and that one wakes a computer within seconds or not at all.
+    while (Date.now() - start < (refused ? refusedMs : limitMs)) {
+      refused = (await send()) === 'refused'
       await new Promise((resolve) => setTimeout(resolve, everyMs))
       if (await isUp()) return 'awake'
     }
-    return 'silent'
+    return refused ? 'refused' : 'silent'
   }
   return () => (running ??= wake().finally(() => { running = null }))
 }

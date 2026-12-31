@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import { createSocket } from 'node:dgram'
+import { createServer as createHttp } from 'node:http'
 import { createServer, type AddressInfo } from 'node:net'
 import test from 'node:test'
-import { createWaker, isListening, isOwnPage, magicPacket, sendWake } from '../scripts/wakeComfy.ts'
+import { createWaker, isListening, isOwnPage, magicPacket, sendWake, signal } from '../scripts/wakeComfy.ts'
 
 const MAC = '00:11:22:33:44:55'
 
@@ -46,6 +47,21 @@ test('waking gives up after the limit and does nothing without settings', async 
   assert.equal(await createWaker({ isUp: async () => false, send: async () => { sent++ }, everyMs: 5, limitMs: 500 })(), 'silent')
   assert.ok(sent > 1)
   assert.equal(await createWaker({ isUp: async () => { throw new Error('not asked') } })(), 'off')
+})
+
+test('a helper at home sends the signal, and its refusal is told', async () => {
+  const asked: string[] = []
+  let status = 200
+  const server = createHttp((req, res) => { asked.push(`${req.method} ${req.url}`); res.writeHead(status).end('{}') })
+  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve))
+  const helper = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+  assert.equal(await signal({ helper }), undefined)
+  assert.deepEqual(asked, ['POST /proxy/poke'])
+  status = 403
+  assert.equal(await signal({ helper }), 'refused')
+  assert.equal(await createWaker({ isUp: async () => false, send: () => signal({ helper }), everyMs: 5, refusedMs: 50, limitMs: 60_000 })(), 'refused')
+  await new Promise((resolve) => server.close(resolve))
+  assert.equal(await signal({ helper }), undefined, 'a helper that is not there is no refusal')
 })
 
 test('only pages of this site may wake the computer', () => {

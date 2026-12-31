@@ -1,7 +1,7 @@
 // The list of computers that can run ComfyUI. The dev server keeps it in dev.local.json and sends /comfy to the active one.
 const ENDPOINT = '/api/comfy-computers'
 
-export interface ComfyComputer { name: string; url: string; wake?: { mac: string; broadcast?: string } }
+export interface ComfyComputer { name: string; url: string; wake?: { mac?: string; broadcast?: string; helper?: string } }
 /** `locked`: the address was typed for this run (COMFYUI_URL), so the list has no effect. */
 export interface ComfyComputers { computers: ComfyComputer[]; active: number; locked: boolean }
 
@@ -13,7 +13,7 @@ export async function loadComfyComputers(): Promise<ComfyComputers | null> {
   } catch { return null }
 }
 
-export type ComputerField = 'name' | 'url' | 'mac'
+export type ComputerField = 'name' | 'url' | 'mac' | 'helper'
 export async function saveComfyComputers(computers: ComfyComputer[], active: number): Promise<{ saved: ComfyComputers } | { field?: ComputerField; status: number }> {
   const res = await fetch(ENDPOINT, { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ computers, active }) })
   const answer = await res.json().catch(() => null)
