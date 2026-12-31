@@ -15,6 +15,7 @@ import type { Angle } from '@/lib/poseAngles'
 import { feetWords, headHidden, leanOf, type Rest, restOf } from '@/lib/bodyLevel'
 import { bodyView, endWords, HEAD_HIDDEN, isTurned } from '@/lib/poseView'
 import { poseImagePath } from '@/lib/recipeImages'
+import { bodyPicture } from '@/lib/poseWords'
 import { bestSpot, measureRoom, placeBody, readGlb, ROOM_LOADER, type RoomMesh, roomWorkflow, type RoomSpace, seenFrom } from '@/lib/room'
 import { dimRoom, shading } from '@/lib/relight'
 import { outlineBody, silhouette } from '@/lib/bodyLines'
@@ -355,9 +356,10 @@ type PlacedIn = NonNullable<PoseItem['room']>
 const server = (config: ApiConfig) => config.providers.comfyui.baseUrl
 const roomKey = (config: ApiConfig, { id, url }: PlacedIn) => `${server(config)}|${id}|${url.length}`
 
-function bodyOf(config: ApiConfig, pose: PoseItem) {
+function bodyOf(config: ApiConfig, pose: PoseItem, asDrawn = false) {
   // A finished picture shows less than the figure it was made from: feet that point at the camera lose their depth.
-  const picture = poseImagePath(pose, false)
+  const drawn = poseImagePath(pose, false)
+  const picture = asDrawn ? drawn : bodyPicture(drawn)
   return remember(bodies, `${server(config)}|${picture}`, async () => (pose.figure ? figureBody(pose.figure) : readBodyFrom(config, picture, photoTilt(pose.角度 as Angle), restOf(pose))))
 }
 const sceneUpload = (config: ApiConfig, room: PlacedIn) => remember(uploads, roomKey(config, room), () => uploadToComfy(config, room.url, 'studio_scene'))
@@ -426,7 +428,7 @@ export async function turnedPose(config: ApiConfig, pose: PoseItem): Promise<Tur
 /** Where the head is in a pose picture that is no line drawing. The 3D body is seen like in the picture and laid over it. */
 export async function headOfPose(config: ApiConfig, pose: PoseItem, width: number, height: number, shown = poseImagePath(pose, false)): Promise<HeadSpot | null> {
   if (!(await canReadBodies(config))) return null
-  const read = await bodyOf(config, pose)
+  const read = await bodyOf(config, pose, !isTurned(pose))
   const { min, max } = read.body
   const size = Math.hypot(...max.map((value, i) => value - min[i]))
   const camera = isTurned(pose) ? bodyView(read.body, pose.view) : orbit(middleOf(min, max), 0, read.body.tilt, 4, Math.min(90, size * 18))

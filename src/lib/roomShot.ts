@@ -10,7 +10,7 @@ export const WHITE_ROOM = 'a plain pure white background without shadows or obje
  * `words` is what the user wrote about the place. `light` replaces the light that the place has in its picture. In a
  * dark setup both are dark already: asked for once more, the face disappears in the shadow.
  */
-export const blendPrompt = (picture: string, { words = '', light = '', dark = false, framing }: { words?: string; light?: string; dark?: boolean; framing?: Framing } = {}) => {
+export const blendPrompt = (picture: string, { words = '', light = '', dark = false, table = false, framing }: { words?: string; light?: string; dark?: boolean; table?: boolean; framing?: Framing } = {}) => {
   const showsGround = !framing || !isCloseUp(framing) || framing === 'legs' || framing === 'shoes'
   return [
     `Image 1 is a photo montage: a person was pasted into a place. Make it one ${picture}.${partShown(framing) ? ` It shows only ${partShown(framing)}.` : ''}`,
@@ -24,6 +24,7 @@ export const blendPrompt = (picture: string, { words = '', light = '', dark = fa
       : light
         ? `The place keeps its walls, ground, objects and camera, but has a new light, the same as on the person. Light: ${light}.`
         : 'The place stays exactly as it is. Its light falls on the person.',
+    table && !isCloseUp(framing) ? 'The person sits on a chair at a table: the chair and the table are whole, with the full table top and all legs.' : '',
     // "Rests on the ground" made people who stand sit down, or gave them a second pair of legs.
     `${showsGround ? 'The person touches the ground at the same places as in image 1. ' : ''}No white or gray paper, sheet or outline is left around the person: the place shows there.`,
     words ? `${words}.` : '',

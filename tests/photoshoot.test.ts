@@ -27,7 +27,7 @@ import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/li
 import { DEFAULT_LIGHT } from '../src/lib/lightSetup'
 import { zipFiles } from '../src/lib/zip'
 import { setKnownOutfits } from '../src/lib/outfitWords'
-import { bodyWords, headSide } from '../src/lib/poseWords'
+import { bodyPicture, bodyWords, headSide, sitsAtTable } from '../src/lib/poseWords'
 import { poseText, shotPromptTemplate } from '../src/lib/shotPrompt'
 import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
 import { installedComfyPreset } from '../src/services/aiGenerator'
@@ -814,6 +814,12 @@ test('the person is shot on white, then put into the measured place and drawn ag
   assert.match(blendPrompt('photo', { framing: 'legs' }), /touches the ground at the same places/)
   assert.doesNotMatch(blendPrompt('photo', { framing: 'face' }), /touches the ground/)
   assert.doesNotMatch(blendPrompt('photo'), /rests|under the body/, 'it made standing people sit down')
+  assert.match(blendPrompt('photo', { table: true }), /table are whole/)
+  assert.doesNotMatch(blendPrompt('photo', { table: true, framing: 'face' }), /table/)
+  assert.equal(sitsAtTable('upper80v2_P032_diag'), true)
+  assert.equal(sitsAtTable('upper80v2_P049_front'), false, 'the yoga pose is called tabletop')
+  assert.equal(bodyPicture('img/upper80v2_P049_low.png'), 'img/full_sexy_P032_low.png')
+  assert.equal(bodyPicture('img/upper80v2_P030_low.png'), 'img/upper80v2_P030_low.png')
   assert.match(blendPrompt('photo', { framing: 'close' }), /head and shoulders[^]*face is that of image 2/)
   assert.deepEqual(personCut({ left: 500, right: 700, top: 700, bottom: 1520 }, 1200, 1600), { x: 225, y: 600, width: 750, height: 1000 })
   assert.deepEqual(personCut({ left: 0, right: 1199, top: 0, bottom: 1599 }, 1200, 1600), { x: 0, y: 0, width: 1200, height: 1600 })

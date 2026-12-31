@@ -8,6 +8,7 @@ import type { RoomSpace, Spot } from '@/lib/room'
 import type { Angle } from '@/lib/poseAngles'
 import { isTurned, type PoseView } from '@/lib/poseView'
 import { poseTitle } from '@/lib/poseDescription'
+import { sitsAtTable } from '@/lib/poseWords'
 import { poseHasDepth } from '@/lib/recipeImages'
 import { canBeAdult, hasOutfitImage, fillShotPrompt, fillSlots, type ModelAge, pictureOf, POSE_SLOT, poseFirstConfig, type PromptFamily, promptFamily, isOldTwoStep, SCENE_NODE, scenePictureText, shotPromptTemplate, takesScenePicture, withLightLine, withoutLightWords } from '@/lib/shotPrompt'
 import { comfyPresetParams, effectiveRecipe, FLUX2_KLEIN_SINGLE_IMAGE, parseComfyWorkflowNodes } from '@/services/aiShared'
@@ -299,7 +300,7 @@ export function poseRoom(config: ApiConfig, set: PoseSet | null | undefined, pos
   if (pose.id.startsWith('pair')) return undefined
   return {
     id: scene.id, url: scene.url, space: scene.space, ...(set?.spot && { spot: set.spot }), ...(set?.light && { light: set.light.reading }),
-    blend: blendPrompt(pictureOf(config), { words: set?.scene?.trim(), light: set?.light && lightWords(set.light.reading, 'en', true), dark: set?.light?.reading.backdrop === 'dark', framing: pose.framing }) }
+    blend: blendPrompt(pictureOf(config), { words: set?.scene?.trim(), light: set?.light && lightWords(set.light.reading, 'en', true), dark: set?.light?.reading.backdrop === 'dark', table: sitsAtTable(pose.id), framing: pose.framing }) }
 }
 /** Pairs aside, all poses of a group are in the measured scene or none. */
 const inRoom = (config: ApiConfig, set?: PoseSet | null) => Boolean(poseRoom(config, set, { id: '' } as PoseItem))

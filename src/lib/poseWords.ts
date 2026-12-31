@@ -141,6 +141,14 @@ export function bodyWords(id: string): string | undefined {
   return system && (system === 'single' ? STANDARD : SECOND)[number]
 }
 
+/** The person's table and chair are cut out with the person, in the shape of the body, so the place gets only pieces of them. */
+export const sitsAtTable = (id: string) => /\bat a plain table\b/.test(bodyWords(id) ?? '')
+
+// The 3D model gives a half-length drawing legs that stand. These have a full-length drawing of the same position.
+const FULL_LENGTH: Record<string, string> = { upper80v2_P049: 'full_sexy_P032' }
+/** The picture to read the body from. */
+export const bodyPicture = (path: string) => path.replace(/upper80v2_P\d+/, (half) => FULL_LENGTH[half] ?? half)
+
 // Most drawings of a lying or bent body have the head on the left, so without words the model also puts it there.
 const HEAD_RIGHT = /^full_(?:single_P050_(?:front|high|low|diag)|sexy_(?:P028_side|P041_front|P052_(?:front|diag)|P053_|P065_side|P069_))/
 const HEAD_LEFT = new RegExp(`^full_(?:single_(?:${[
