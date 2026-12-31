@@ -72,6 +72,7 @@ const SECOND: Record<string, string> = {
   P005: 'standing on one leg, the other knee pulled up to the chest with both arms around it',
   P007: 'standing with the feet apart, the body turned away, the head looking back over the shoulder',
   P009: 'standing, both hands in the hair, elbows out',
+  P010: 'standing with the legs close together, both arms straight down in front of the body, the hands held together in front of the thighs',
   P016: 'sitting on the floor with both bent legs folded to one side, leaning on one straight arm, the other hand on the leg',
   P017: 'kneeling on the floor with both knees apart and resting on the floor, sitting back between the heels, the lower legs folded back with the feet beside the hips, both hands on the thighs',
   P021: 'sitting on the floor, one straight leg raised vertically with one hand holding that ankle, the other leg folded in front, the other hand on the floor behind',
@@ -83,10 +84,13 @@ const SECOND: Record<string, string> = {
   P031: 'kneeling upright on both knees, both hands behind the head, the back arched',
   P032: 'on both hands and both knees on the floor, the back straight, the head looking forward',
   P035: 'kneeling on one knee, the other foot flat on the floor, one hand on the thigh, the other hand on the hip',
+  P036: 'kneeling on the floor with both knees wide apart, leaning forward on both straight arms, both hands flat on the floor between the knees, the lower legs folded back, both feet in their shoes sticking out behind the hips to the left and right',
   P038: 'the camel pose of yoga: kneeling on both knees, the back arched far back, both hands holding the heels, the head hanging back',
   P039: 'kneeling upright on both knees, the upper body turned, one hand on the head, the other hand on the hip',
   P040: 'the extended puppy pose of yoga: kneeling on both knees, the chest lowered to the floor, both arms stretched forward on the floor',
   P041: 'on both hands and one knee on the floor, the other straight leg raised high behind',
+  P042: 'kneeling on the floor with both knees apart, sitting back on the heels, leaning forward on both straight arms, both hands flat on the floor between the knees',
+  P043: 'kneeling on both knees with the knees apart, the upper body leaning back, the head tilted to one side, both arms hanging straight down beside the body',
   P044: 'kneeling on both knees, leaning to one side with one hand on the floor, the other arm arched over the head',
   P045: 'kneeling on both knees, leaning back with one hand on the heel, the other hand on the head',
   P046: 'lying on one side on the floor, the head propped on one hand, one knee up with the foot on the floor',
@@ -96,6 +100,8 @@ const SECOND: Record<string, string> = {
   P050: 'lying on the back on the floor, both knees together and tipped to one side, both arms on the floor above the head',
   P051: 'lying on the belly on the floor, the upper body propped on both forearms, both legs flat and straight',
   P052: 'lying on one side on the floor, both legs stretched out, both arms above the head',
+  P054: 'the extended puppy pose of yoga: kneeling on both knees, the hips above the knees, the chest and the head low near the floor, both arms stretched forward with the hands flat on the floor',
+  P055: 'lying on the back on the floor, both straight legs raised in the air in a V as in a pilates stretch, both hands at the backs of the thighs',
   P056: 'lying on the back on the floor, both arms on the floor above the head, one knee up, the other leg straight',
   P057: 'lying on the belly on the floor, propped on both forearms, one knee bent out to the side',
   P059: 'lying on the back on the floor, both knees up with the feet on the floor, one arm behind the head',
@@ -119,12 +125,15 @@ const SECOND: Record<string, string> = {
   P080: 'the reverse tabletop of yoga: both hands and both feet on the floor, the belly faces up, the body flat like a table, the knees bent',
 }
 
-/** Undefined for poses that are not listed. */
-// Half-length drawings whose name says nothing about the legs: without words the model adds one that kneels.
+// Half-length drawings whose name says nothing about the legs or the place: the model adds a leg, a second table or a wall.
 const HALF: Record<string, string> = {
+  P030: 'standing upright on both feet, both arms folded in front of the body, one hand at the other elbow',
+  P032: 'sitting on a chair at a plain table, leaning forward, both forearms lying folded on the table top',
+  P049: 'the tabletop pose of yoga: on both hands and both knees on the floor, the hips up above the knees, the back flat, both arms straight, the face to the front',
   P067: 'lying on the belly on the floor, the chest lifted, both straight arms stretched forward with the hands on the floor, both legs together, straight and flat on the floor behind',
 }
 
+/** Undefined for poses that are not listed. */
 export function bodyWords(id: string): string | undefined {
   const half = /^upper80v2_(P\d+)_/.exec(id)?.[1]
   if (half) return HALF[half]
