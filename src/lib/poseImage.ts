@@ -66,6 +66,8 @@ export interface PosePicture {
   closeUp?: Cut
   /** The person is put into this place afterwards. */
   room?: RoomPaste
+  /** Goes to the end of the pose in the prompt. */
+  words?: string
 }
 
 /** The part of a picture that is shot, and where the close-up is in it. `head` and `within` are measured in the same pixels. */

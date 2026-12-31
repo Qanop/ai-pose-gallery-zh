@@ -1,6 +1,6 @@
 // Looks at the light set from anywhere and paints it, nearest faces last. No 3D library: a few hundred faces and one figure are enough.
 import { drawFigure, type Lamp, roughFigure } from '@/lib/clayFigure'
-import { CAMERA, type GearKind, type Stage, type StageItem, type Vec } from '@/lib/lightScene'
+import { CAMERA, EYES, type GearKind, type Stage, type StageItem, type Vec } from '@/lib/lightScene'
 import { add, axes, type Color, cross, dot, middle, SPREAD, stageFaces, sub, SUN, times, unit, WARM } from '@/lib/stageMesh'
 import type { Backdrop } from '@/lib/lightSetup'
 
@@ -38,6 +38,8 @@ export function orbit(stage: Stage, { turn, tilt, zoom }: Look, width: number, h
 
 /** What the camera of the set sees. */
 export const throughCamera = ({ shot }: Stage, width: number, height: number) => eyeAt([0, CAMERA[shot].height, CAMERA[shot].away], [0, CAMERA[shot].aim, 0], 38, width, height)
+/** Head and shoulders, where lights differ most. */
+export const closeUp = (width: number, height: number) => eyeAt([0, EYES, 1.5], [0, 1.535, 0], 18, width, height)
 
 const seen = (eye: Eye, point: Vec): Vec => { const d = sub(point, eye.at); return [dot(d, eye.right), dot(d, eye.up), dot(d, eye.front)] }
 const flat = (eye: Eye, [x, y, z]: Vec): Spot => ({ x: eye.width / 2 + (x / z) * eye.scale, y: eye.height / 2 - (y / z) * eye.scale, far: z })

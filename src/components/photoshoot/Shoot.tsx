@@ -6,10 +6,12 @@ import { InPanel } from '@/components/common/inPanel'
 import type { OpenZoom } from '@/components/common/useImageZoom'
 import { useShownTool } from '@/components/common/useShownTool'
 import { isTyping } from '@/components/editor/keys'
+import { LightModel } from '@/components/light/LightModel'
 import { lightOptions } from '@/components/light/lightOptions'
 import { ModelSettings } from '@/components/studio/ModelSettings'
 import { Button } from '@/components/ui/button'
 import { characterName, costumeName, portraitStyle, t } from '@/i18n'
+import type { LightReading } from '@/lib/lightSetup'
 import { type BurstBlocker, groupTemplate, type PoseSet, type Shot } from '@/lib/photoshoot'
 import { shownPose, referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
@@ -26,7 +28,7 @@ import { ShotGallery } from './ShotGallery'
 import type { StartJobs } from './useStartJobs'
 
 type Tool = 'model' | 'outfit' | 'scene' | 'light' | 'poses' | 'engine' | 'prompt'
-interface Entry { id: Tool; icon: LucideIcon; label: string; /** What is chosen. */ value: string; image?: string; missing?: boolean }
+interface Entry { id: Tool; icon: LucideIcon; label: string; /** What is chosen. */ value: string; image?: string; /** Drawn instead of an image. */ light?: LightReading; missing?: boolean }
 
 interface Props {
   sets: PoseSet[]
@@ -58,7 +60,7 @@ function useEntries(set: PoseSet | null, visible: PoseSet['poses'], blockers: Bu
     { id: 'outfit', icon: ShirtIcon, label: t('服装'), value: isCard ? t('由角色卡决定') : costume ? costumeName(costume) : t('沿用人像中的服装'), image: isCard ? undefined : costume?.缩略图 },
     ...(set ? [
       { id: 'scene' as const, icon: ImageIcon, label: t('拍摄场景'), value: set.sceneImage?.name || set.scene || t('默认棚拍背景'), image: set.sceneImage?.url },
-      { id: 'light' as const, icon: SunMediumIcon, label: t('布光'), value: light ? light.name : t('由场景与画风决定'), image: light?.face ?? light?.url },
+      { id: 'light' as const, icon: SunMediumIcon, label: t('布光'), value: light ? light.name : t('由场景与画风决定'), image: light ? light.url : undefined, light: light ? light.reading : undefined },
       { id: 'poses' as const, icon: PersonStandingIcon, label: t('姿势选组'), value: visible.length ? t('{n} 个姿势', { n: visible.length }) : t('请选择'), image: visible[0] && shownPose(visible[0]), missing: !visible.length },
     ] : []),
     { id: 'engine', icon: BotIcon, label: t('AI 模型'), value: engine, missing: blockers.some((item) => item.kind !== 'reference') },
@@ -130,11 +132,12 @@ export function Shoot({ sets, set, shots, blockers, engine, canShoot, checking, 
         </div>
         <div className="grid min-w-0 gap-2.5 @3xl:min-h-0 @3xl:flex-1 @3xl:grid-cols-[5.5rem_minmax(0,1fr)_20rem] @6xl:grid-cols-[5.5rem_minmax(0,1fr)_23rem]">
           <nav ref={rail} aria-label={t('拍摄设置')} className="scroll-quiet flex min-w-0 gap-1 overflow-x-auto rounded-2xl bg-(--panel) p-1.5 @3xl:max-h-full @3xl:flex-col @3xl:self-start @3xl:overflow-y-auto">
-            {entries.map(({ id, icon: Icon, label, value, image, missing }, i) => (
+            {entries.map(({ id, icon: Icon, label, value, image, light, missing }, i) => (
               <button key={id} type="button" aria-pressed={tool === id} aria-label={`${label}: ${value}`} title={`${label}: ${value} (${i + 1})`} onClick={() => open(id)}
                 className={cn('relative flex w-19 shrink-0 flex-col items-center gap-1 rounded-xl px-1 py-1.5 text-[0.6875rem] font-medium transition outline-none focus-visible:ring-3 focus-visible:ring-ring focus-visible:ring-inset @3xl:w-auto', tool === id ? 'bg-primary/18 text-primary' : 'text-muted-foreground hover:bg-background hover:text-foreground')}>
                 {image
                   ? <span className={cn('size-13 overflow-hidden rounded-lg', id === 'poses' && 'bg-white', tool === id && 'ring-2 ring-primary')}><img src={referenceImageUrl(image)} alt="" className="h-full w-full object-cover object-top" /></span>
+                  : light ? <LightModel light={light} className={cn('size-13 rounded-lg', tool === id && 'ring-2 ring-primary')} />
                   : <span className={cn('flex items-center justify-center rounded-lg', id === 'engine' || id === 'prompt' ? 'h-8 w-13' : 'size-13 bg-background')}><Icon className="size-5" strokeWidth={1.75} /></span>}
                 {label}
                 {missing && <span className="absolute top-1 right-2.5 size-3 rounded-full bg-red-400 ring-2 ring-(--stage)"><span className="sr-only">{t('请选择')}</span></span>}

@@ -1,6 +1,6 @@
 // Runs the 3D body workflow on ComfyUI: a picture goes in, the same body from any camera comes out.
 import {
-  type BodyCamera, type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, DOT_COLORS, leanOnFloor, orbit, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody, seenAt, type Vec3,
+  add, type BodyCamera, type BodyReading, type BodyRender, BODY_LOADER, bodyWorkflow, type Dots, dot, DOT_COLORS, leanOnFloor, orbit, photoTilt, type PixelBox, PROBE, PROBE_CAMERAS, readBody, seenAt, type Vec3,
 } from '@/lib/bodyCamera'
 import { cleanDescription, DESCRIBE_LOADER, DESCRIBE_NODE, type DescribeKind, type DescribeLanguage, describeWorkflow, lookWorkflow, posePhotoWorkflow } from '@/lib/describe'
 import { blobToDataUrl, comfyFetch, uploadImageToComfy } from '@/services/aiGenerator'
@@ -12,7 +12,8 @@ import { type PosePicture, shotCuts } from '@/lib/poseImage'
 import { type BodyEnds, bodyEnds, drawFigure, foldHiddenLeg, JOINT_COLORS, type Joints, measureFigure, readJoints, turnHead } from '@/lib/bodyFigure'
 import type { PosePhoto } from '@/lib/photoshoot'
 import type { Angle } from '@/lib/poseAngles'
-import { bodyView, isTurned } from '@/lib/poseView'
+import { feetWords, headHidden, leanOf, type Rest, restOf } from '@/lib/bodyLevel'
+import { bodyView, endWords, HEAD_HIDDEN, isTurned } from '@/lib/poseView'
 import { poseImagePath } from '@/lib/recipeImages'
 import { bestSpot, measureRoom, placeBody, readGlb, ROOM_LOADER, type RoomMesh, roomWorkflow, type RoomSpace, seenFrom } from '@/lib/room'
 import { dimRoom, shading } from '@/lib/relight'
@@ -208,8 +209,10 @@ export interface ReadBody {
 const middleOf = (a: Vec3, b: Vec3) => a.map((value, i) => (value + b[i]) / 2) as Vec3
 export const figureBody = (figure: Joints): ReadBody => ({ image: '', body: measureFigure(figure), joints: figure, figure, ends: { head: middleOf(figure.earR, figure.earL), hips: middleOf(figure.hipR, figure.hipL), knees: [figure.kneeR, figure.kneeL], feet: [figure.ankleR, figure.ankleL] } })
 
-/** Uploads a picture of one person and measures the body in it. */
-export async function readBodyFrom(config: ApiConfig, picture: string, guess: number): Promise<ReadBody> {
+const findJoints = (picture: ImageData) => findDots(picture, JOINT_COLORS)
+
+/** Uploads a picture of one person and measures the body in it. `rest` says how the body has to be in balance. */
+export async function readBodyFrom(config: ApiConfig, picture: string, guess: number, rest?: Rest): Promise<ReadBody> {
   const image = await uploadToComfy(config, picture, 'studio_body')
   const size = { width: PROBE.width, height: PROBE.height }
   const probe = (level: number) => renderAll(config, image, level, {
@@ -219,17 +222,21 @@ export async function readBodyFrom(config: ApiConfig, picture: string, guess: nu
   let tilt = guess
   let views = await probe(tilt)
   const { outline, middle } = underside(await pixels(views.side))
-  const lean = leanOnFloor(outline, middle)
+  const dots = ({ frontDots, sideDots }: Record<string, string>) => Promise.all([pixels(frontDots), pixels(sideDots)])
+  const jointsIn = (pictures: ImageData[]) => pictures.map(findJoints) as [ReturnType<typeof findJoints>, ReturnType<typeof findJoints>]
+  const known = rest && readJoints(...jointsIn(await dots(views)))
+  // A raised foot looks like a second support, so a standing body is not laid on its lowest points.
+  const lean = (known && leanOf(known, rest)) || (rest === 'standing' && known ? 0 : leanOnFloor(outline, middle))
   if (Math.abs(lean) > 2) {
     tilt += lean
     // ComfyUI still has the body, so looking at it again takes less than a second.
     views = await probe(tilt)
   }
-  const [frontDots, sideDots, front, side] = await Promise.all([views.frontDots, views.sideDots, views.front, views.side].map((url) => pixels(url)))
+  const [[frontDots, sideDots], front, side] = await Promise.all([dots(views), pixels(views.front), pixels(views.side)])
   const [a, b] = [bodyBox(front), bodyBox(side)]
   if (!a || !b) throw new Error('No body found')
   const body = readBody(tilt, { front: findDots(frontDots), side: findDots(sideDots) }, { front: a, side: b })
-  const joints = [findDots(frontDots, JOINT_COLORS), findDots(sideDots, JOINT_COLORS)] as const
+  const joints = jointsIn([frontDots, sideDots])
   return { image, body, joints: readJoints(...joints), ends: bodyEnds(...joints, body) }
 }
 
@@ -351,7 +358,7 @@ const roomKey = (config: ApiConfig, { id, url }: PlacedIn) => `${server(config)}
 function bodyOf(config: ApiConfig, pose: PoseItem) {
   // A finished picture shows less than the figure it was made from: feet that point at the camera lose their depth.
   const picture = poseImagePath(pose, false)
-  return remember(bodies, `${server(config)}|${picture}`, async () => (pose.figure ? figureBody(pose.figure) : readBodyFrom(config, picture, photoTilt(pose.角度 as Angle))))
+  return remember(bodies, `${server(config)}|${picture}`, async () => (pose.figure ? figureBody(pose.figure) : readBodyFrom(config, picture, photoTilt(pose.角度 as Angle), restOf(pose))))
 }
 const sceneUpload = (config: ApiConfig, room: PlacedIn) => remember(uploads, roomKey(config, room), () => uploadToComfy(config, room.url, 'studio_scene'))
 const spotOf = ({ space, spot }: PlacedIn, { min, max }: BodyReading) => spot ?? bestSpot(space, max[1] - min[1], (max[2] - min[2]) / 2)
@@ -403,14 +410,16 @@ function headIn({ ends }: ReadBody, camera: BodyCamera, width: number, height: n
 /** Joints for a live picture of the pose, and the size that its cameras need. */
 export const poseFigure = async (config: ApiConfig, pose: PoseItem): Promise<Pick<ReadBody, 'joints' | 'body'>> => bodyOf(config, pose)
 
-const turned = new Map<string, Promise<{ url: string; depth: string }>>()
+interface TurnedPicture { url: string; depth: string; words: string }
+const turned = new Map<string, Promise<TurnedPicture>>()
 /** The pose picture and its depth map from the chosen view. */
-export async function turnedPose(config: ApiConfig, pose: PoseItem): Promise<{ url: string; depth: string }> {
+export async function turnedPose(config: ApiConfig, pose: PoseItem): Promise<TurnedPicture> {
   if (!isTurned(pose)) throw new Error('No view')
   const { view } = pose
   return remember(turned, `${server(config)}|${poseImagePath(pose, false)}|${view.turn}|${view.rise}`, async () => {
     const read = await bodyOf(config, pose)
-    return (await bodyCards(config, read, [bodyView(read.body, view)]))[0]
+    const camera = bodyView(read.body, view)
+    return { ...(await bodyCards(config, read, [camera]))[0], words: endsInView(pose, read, camera) }
   })
 }
 
@@ -498,6 +507,21 @@ async function shootInRoom(config: ApiConfig, read: ReadBody, camera: BodyCamera
   }
 }
 
+/** For the prompt. After the camera moved, the image model has to be told on which side the head of a lying body is, and that a hidden one stays hidden. */
+function endsInView(pose: PoseItem, read: ReadBody, camera: BodyCamera): string {
+  return [sidesInView(pose, read, camera), read.joints && pose.id.startsWith('upper') && restOf(pose) === 'standing' ? feetWords(read.joints) : '', read.joints && headHidden(read.joints, camera) ? HEAD_HIDDEN : ''].filter(Boolean).join('. ')
+}
+function sidesInView(pose: PoseItem, read: ReadBody, camera: BodyCamera): string {
+  const { head, feet } = read.ends
+  if (!isTurned(pose) || !feet.length || restOf(pose) === 'standing') return ''
+  const foot = feet.reduce((a, b) => add(a, b)).map((v) => v / feet.length) as Vec3
+  const way = head.map((v, i) => v - foot[i]) as Vec3
+  // Somebody who sits upright has the head on top, which every model knows.
+  if (way[1] > 0.45 * Math.hypot(...way) + 0.1) return ''
+  const [right, , back] = camera.axes.map((axis) => dot(axis, way))
+  return endWords(right, back)
+}
+
 async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
   const room = pose.room!
   const read = await bodyOf(config, pose)
@@ -508,7 +532,7 @@ async function place(config: ApiConfig, pose: PoseItem): Promise<PosePicture> {
     const background = await steep.scene()
     const camera = seenFrom(body, spot, steep.camera)
     const [width, height] = [CARD.width * 2, CARD.height * 2]
-    return shootInRoom(config, read, camera, background, width, height, framed(pose, headIn(read, camera, width, height), width, height), room.light)
+    return { ...await shootInRoom(config, read, camera, background, width, height, framed(pose, headIn(read, camera, width, height), width, height), room.light), words: endsInView(pose, read, camera) }
   }
   const background = await sceneUpload(config, room)
   const { camera, crop } = placeBody(room.space, body, spot)

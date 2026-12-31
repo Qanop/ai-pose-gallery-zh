@@ -45,12 +45,14 @@ function presetEffect(id: PresetId): string {
 
 export interface LightPreset extends LightSetup {
   reading: LightReading
-  /** The same picture, only head and shoulders: that is where lights differ. */
-  face: string
   effect: string
 }
+
+const FOLDER = '/img/light/'
+/** The photo a light was read from. A ready-made one has none to show: its picture only serves to measure brightness and colors. */
+export const ownPhoto = ({ url }: Pick<LightSetup, 'url'>) => (url.startsWith(FOLDER) ? undefined : url)
 
 const FULL = Object.fromEntries(LIGHT_PRESETS.map((id) => [id, { ...DEFAULT_LIGHT, ...READINGS[id] }])) as Record<PresetId, LightReading>
 
 export const lightPresets = (): LightPreset[] =>
-  LIGHT_PRESETS.map((id) => ({ id: `preset-${id}`, name: presetName(id), effect: presetEffect(id), url: `/img/light/${id}.webp`, face: `/img/light/${id}-face.webp`, reading: FULL[id] }))
+  LIGHT_PRESETS.map((id) => ({ id: `preset-${id}`, name: presetName(id), effect: presetEffect(id), url: `${FOLDER}${id}.webp`, reading: FULL[id] }))

@@ -10,7 +10,7 @@ import { drawFigure, figure, lit } from '../src/lib/clayFigure'
 import { brightness, hitAt, lamps, orbit, project, throughCamera } from '../src/lib/stageView'
 import { lightOptions } from '../src/components/light/lightOptions'
 import { lightBall } from '../src/lib/lightBall'
-import { LIGHT_PRESETS, lightPresets } from '../src/lib/lightPresets'
+import { LIGHT_PRESETS, lightPresets, ownPhoto } from '../src/lib/lightPresets'
 import { dimRoom, shading } from '../src/lib/relight'
 import type { Pixels } from '../src/lib/roomCamera'
 
@@ -149,10 +149,10 @@ test('a light becomes words that name the sides of the picture and no lamp or wi
   }
 })
 
-test('every ready-made light has a picture and words of its own', () => {
+test('every ready-made light has words of its own and a picture to measure', () => {
   const presets = lightPresets()
   assert.equal(presets.length, LIGHT_PRESETS.length)
-  for (const { url, face, name, effect } of presets) assert.ok(name && effect && [url, face].every((file) => existsSync(new URL(`..${file}`, import.meta.url))), url)
+  for (const { url, name, effect } of presets) assert.ok(name && effect && existsSync(new URL(`..${url}`, import.meta.url)) && !ownPhoto({ url }), url)
   assert.equal(new Set(presets.map(({ reading }) => lightWords(reading, 'en', true))).size, presets.length)
   assert.equal(lightPattern(presets.find(({ id }) => id === 'preset-sun')!.reading), 'bounced')
   assert.equal(lightPattern(presets.find(({ id }) => id === 'preset-rembrandt')!.reading), 'rembrandt')

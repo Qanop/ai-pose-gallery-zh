@@ -36,20 +36,33 @@ function gearText({ kind, boom }: StageItem): string {
 
 const DOTS: Record<StageItem['role'], string> = { main: 'bg-amber-400', fill: 'bg-zinc-300', rim: 'bg-sky-400', background: 'bg-violet-400', camera: 'bg-foreground' }
 
+interface Props {
+  light: LightReading
+  gear?: Gear
+  surface?: string
+  /** Fills the middle of a stage. */
+  tall?: boolean
+  /** The lamp chosen elsewhere, for instance in the written settings. */
+  role?: StageItem['role']
+  onRole?: (role: StageItem['role']) => void
+}
+
 /** The set in 3D: drag to turn it, pick a lamp to see how high, how far and at which angle it stands. */
-export function LightStage({ light, gear = DAYLIGHT.includes(light.source) ? 'window' : 'lamp', surface = 'bg-muted' }: { light: LightReading; gear?: Gear; surface?: string }) {
+export function LightStage({ light, gear = DAYLIGHT.includes(light.source) ? 'window' : 'lamp', surface = 'bg-muted', tall, role, onRole }: Props) {
   const [shot, setShot] = useState<Shot>('half')
   const [view, setView] = useState<View>('free')
   const start = looks(light)
   const [look, setLook] = useState<Look>(start.free)
-  const [chosen, setChosen] = useState<string>()
+  const [picking, setPicking] = useState<string>()
   const [size, setSize] = useState({ width: 0, height: 0 })
   const canvas = useRef<HTMLCanvasElement>(null)
   const hits = useRef<Hit[]>([])
   const drag = useRef<{ x: number; y: number; look: Look; moved: boolean } | null>(null)
 
   const stage = useMemo(() => lightScene(light, gear, shot), [light, gear, shot])
-  const picked = stage.items.find(({ id }) => id === chosen) ?? stage.items.find(({ role }) => role === 'main')!
+  const mine = stage.items.find(({ id }) => id === picking)
+  const picked = (mine && (!role || mine.role === role) ? mine : undefined) ?? stage.items.find((item) => item.role === (role ?? 'main')) ?? stage.items.find((item) => item.role === 'main')!
+  const setChosen = (id: string) => { setPicking(id); const item = stage.items.find((one) => one.id === id); if (item) onRole?.(item.role) }
   const names = new Map(lightPlan(light).map(({ id, name }) => [id, name]))
   const name = (item: StageItem) => {
     if (item.role === 'rim') return t('轮廓光')
@@ -127,7 +140,7 @@ export function LightStage({ light, gear = DAYLIGHT.includes(light.source) ? 'wi
   const toggle = 'min-h-9 rounded-md px-2.5 font-medium transition'
   const on = (active: boolean) => (active ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground')
   return (
-    <figure className={cn('min-w-0 rounded-xl p-3', surface)}>
+    <figure className={cn('min-w-0', tall ? 'flex min-h-0 flex-1 flex-col' : cn('rounded-xl p-3', surface))}>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-xs">
         <div role="group" aria-label={t('视角')} className="grid w-full grid-cols-2 sm:flex sm:w-auto rounded-lg bg-card p-0.5 ring-1 ring-foreground/10">
           {views.map(([id, label]) => <button key={id} type="button" aria-pressed={view === id} onClick={() => show(id)} className={cn(toggle, on(view === id))}>{label}</button>)}
@@ -136,10 +149,10 @@ export function LightStage({ light, gear = DAYLIGHT.includes(light.source) ? 'wi
           {([['half', t('半身')], ['full', t('全身')]] as [Shot, string][]).map(([id, label]) => <button key={id} type="button" aria-pressed={shot === id} onClick={() => setShot(id)} className={cn(toggle, on(shot === id))}>{label}</button>)}
         </div>
       </div>
-      <div className="relative overflow-hidden rounded-lg">
+      <div className={cn('relative overflow-hidden', tall ? 'h-[56dvh] rounded-2xl @3xl:h-auto @3xl:min-h-0 @3xl:flex-1' : 'rounded-lg')}>
         <canvas
           ref={canvas} role="img" tabIndex={0} aria-label={t('布光的立体图：{list}', { list: stage.items.map((item) => `${name(item)} ${list(item, measure(item)).map(([label, value]) => `${label} ${value}`).join(', ')}`).join('; ') })}
-          className="block aspect-4/3 max-h-[62dvh] min-h-64 w-full touch-pan-y outline-none focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:ring-inset"
+          className={cn('block w-full touch-pan-y outline-none focus-visible:ring-3 focus-visible:ring-ring/60 focus-visible:ring-inset', tall ? 'absolute inset-0 h-full' : 'aspect-4/3 max-h-[62dvh] min-h-64')}
           onPointerDown={(e) => { if (e.button) return; e.currentTarget.setPointerCapture(e.pointerId); drag.current = { x: e.clientX, y: e.clientY, look: view === 'camera' ? start.free : look, moved: false } }}
           onPointerMove={move} onPointerUp={drop} onPointerCancel={() => { drag.current = null }} onKeyDown={press}
         />

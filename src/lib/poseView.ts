@@ -50,3 +50,13 @@ export function turnedWords(angle: string, { turn, rise }: PoseView, family: 'fl
 
 /** For the lists: "↔ +25° ↕ -10°" */
 export const viewLabel = ({ turn, rise }: PoseView) => [turn && `↔ ${turn > 0 ? '+' : ''}${turn}°`, rise && `↕ ${rise > 0 ? '+' : ''}${rise}°`].filter(Boolean).join(' ')
+
+/** Which end of a lying or folded body is where. `right` and `near` are meters from the feet to the head. */
+export function endWords(right: number, near: number): string {
+  if (Math.max(Math.abs(right), Math.abs(near)) < 0.25) return ''
+  if (Math.abs(right) >= 0.6 * Math.abs(near)) return `The head is on the ${right > 0 ? 'right' : 'left'} side of the picture, the feet are on the ${right > 0 ? 'left' : 'right'} side`
+  return near > 0 ? 'The head is close to the viewer, the feet are far away' : 'The feet are close to the viewer, the head is far away behind the body'
+}
+
+/** The model gets a portrait and wants to show it: it put the head in front of a body that hides it. */
+export const HEAD_HIDDEN = 'The head and the face are completely hidden behind the body and are not in the picture'

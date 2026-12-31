@@ -7,7 +7,7 @@ import { t } from '@/i18n'
 import { FIRST_PROPOSALS, MORE_PROPOSALS, type Proposal, type SourcePhoto } from '@/lib/photoshoot'
 import { cn } from '@/lib/utils'
 
-interface Props {
+export interface ProposalCardProps {
   photo: SourcePhoto
   /** The proposals have the shape of the picture instead of an upright one. */
   wide?: boolean
@@ -30,7 +30,7 @@ interface Props {
 }
 
 /** One uploaded picture next to its proposals. */
-export function ProposalCard({ photo, wide, title, pending, canGenerate, describing, children, addedLabel, addLabel, onPropose, onAdd, extra, onRemove, onZoom }: Props) {
+export function ProposalCard({ photo, wide, title, pending, canGenerate, describing, children, addedLabel, addLabel, onPropose, onAdd, extra, onRemove, onZoom }: ProposalCardProps) {
   const [selected, setSelected] = useState<string[]>([])
   const { proposals } = photo
   const tile = wide ? 'aspect-4/3' : 'aspect-3/4'

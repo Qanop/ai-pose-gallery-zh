@@ -1,7 +1,9 @@
 import { CheckIcon, DownloadIcon, LoaderCircleIcon, PersonStandingIcon, PlusIcon, ScanLineIcon, SquareCheckIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
+import { SizeSlider } from '@/components/common/SizeSlider'
 import type { OpenZoom } from '@/components/common/useImageZoom'
+import { useSheetSize } from '@/components/common/useSheetSize'
 import { Button } from '@/components/ui/button'
 import { poseName, t } from '@/i18n'
 import { toast } from '@/lib/notifications'
@@ -34,11 +36,6 @@ interface Props {
   onZoom: OpenZoom
 }
 
-const SIZES = { min: 6, max: 18, key: 'pose_atlas_sheet_size_v1' }
-function savedSize(): number {
-  try { const size = Number(localStorage.getItem(SIZES.key)); return size >= SIZES.min && size <= SIZES.max ? size : 10 } catch { return 10 }
-}
-
 const showTile = (root: HTMLElement | null, poseId?: string) =>
   root?.querySelector<HTMLElement>(poseId ? `[data-pending="${CSS.escape(poseId)}"]` : '[data-pending]')?.scrollIntoView({ block: 'nearest', behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' })
 
@@ -49,7 +46,7 @@ export function ShotGallery({ set, poses, shots, canShoot, start, follow, poseId
   const [fixed, setFixed] = useState({ poseId: '', count: 0 })
   const [filter, setFilter] = useState(false)
   const [packing, setPacking] = useState(false)
-  const [size, setSize] = useState(savedSize)
+  const sheet = useSheetSize('pose_atlas_sheet_size_v1', { min: 6, max: 18, usual: 10 })
   /** Shots chosen for deletion; null while not selecting. Another group starts without a selection. */
   const [selection, setSelection] = useState<{ setId: string; ids: string[] } | null>(null)
   const root = useRef<HTMLDivElement>(null)
@@ -155,7 +152,7 @@ export function ShotGallery({ set, poses, shots, canShoot, start, follow, poseId
                   ))}
                 </div>
               )}
-              <label className="ml-auto hidden items-center gap-2 px-2 text-xs text-muted-foreground @3xl:flex">{t('大小')}<input type="range" aria-label={t('缩略图大小')} min={SIZES.min} max={SIZES.max} step={0.5} value={size} className="w-24 accent-white" onChange={(event) => { const next = Number(event.target.value); setSize(next); try { localStorage.setItem(SIZES.key, String(next)) } catch { /* Then it only lasts for this visit. */ } }} /></label>
+              <SizeSlider {...sheet} className="ml-auto" />
               <Button variant="ghost" className="ml-auto min-h-10 @3xl:ml-0" disabled={!sorted.length} onClick={() => setPicked([])}><SquareCheckIcon />{t('选择')}</Button>
               <Button variant="ghost" size="icon" className="size-10" disabled={packing || !sorted.length} aria-label={onlyFavorites ? t('下载收藏（{n}）', { n: favorites }) : t('全部下载（{n}）', { n: sorted.length })} title={onlyFavorites ? t('下载收藏（{n}）', { n: favorites }) : t('全部下载（{n}）', { n: sorted.length })} onClick={() => void download()}>{packing ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadIcon />}</Button>
             </>
@@ -168,7 +165,7 @@ export function ShotGallery({ set, poses, shots, canShoot, start, follow, poseId
           <Button variant="ghost" className="min-h-12 rounded-xl bg-background px-5" asChild><Link to="/extractor" search={{ tab: 'poses' }}><ScanLineIcon />{t('从照片提取')}</Link></Button>
         </Empty>
       ) : (
-        <div data-sheet className="scroll-quiet grid min-h-0 flex-1 content-start gap-2 @3xl:overflow-y-auto @3xl:pr-1" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${size}rem, 45%), 1fr))` }}>
+        <div data-sheet className="scroll-quiet grid min-h-0 flex-1 auto-rows-max content-start gap-2 @3xl:overflow-y-auto @3xl:pr-1" style={{ gridTemplateColumns: `repeat(auto-fill, minmax(min(${sheet.size}rem, 45%), 1fr))` }}>
           {groups.flatMap(({ pose, number, shots: taken, states }) => [
             ...taken.map(card),
             ...states.map((state, i) => <PendingTile key={`${pose.id}-${taken.length + i}`} pose={pose} state={state} />),

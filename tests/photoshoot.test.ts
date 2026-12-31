@@ -15,10 +15,11 @@ import { customOutfit, outfitJobs, type OutfitPhoto } from '../src/lib/outfitExt
 import { cleanDescription, DESCRIBE_LOADER, describeLanguage, describeWorkflow, lookWorkflow, posePhotoWorkflow, withDescription } from '../src/lib/describe'
 import { newScene, sceneJobs, type ScenePhoto } from '../src/lib/sceneExtract'
 import { addAngleOption, angleJobs, anglePoses, canBend, chosenImage, missingAngles, newMyPose, replacePoseImage } from '../src/lib/poseAngles'
-import { angleCamera, bodyWorkflow, facing, leanOnFloor, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
+import { orbit, angleCamera, bodyWorkflow, facing, leanOnFloor, PROBE, quaternion, readBody } from '../src/lib/bodyCamera'
 import { bestSpot, floorAt, measureRoom, placeBody, project, roomAxes, seenFrom } from '../src/lib/room'
 import { blendPrompt, pastePlace, personCut, withRoomShot } from '../src/lib/roomShot'
-import { bodyView, isTurned, turnedWords } from '../src/lib/poseView'
+import { bodyView, endWords, isTurned, turnedWords } from '../src/lib/poseView'
+import { feetWords, headHidden, leanOf, restOf, tipped } from '../src/lib/bodyLevel'
 import { fillGaps, knownPixels, redrawRoom, steepCamera } from '../src/lib/roomCamera'
 import { IMPROVEMENTS } from '../src/lib/promptImprovements'
 import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVersion, toggleLine, versionsOf } from '../src/lib/promptVersions'
@@ -673,6 +674,43 @@ test('the floor under a resting body is the line from seat to heel', () => {
   assert.equal(leanOnFloor(outline, 700), 0)
 })
 
+test('a body read from a high or low picture stands over its feet, or lies flat', () => {
+  type V = [number, number, number]
+  const both = (name: string, [x, y, z]: V) => ({ [`${name}R`]: [x - 0.1, y, z], [`${name}L`]: [x + 0.1, y, z] })
+  const upright = {
+    nose: [0, 1.6, 0.1], neck: [0, 1.45, 0], ...both('eye', [0, 1.62, 0.08]), ...both('ear', [0, 1.6, 0]), ...both('shoulder', [0, 1.4, 0]), ...both('elbow', [0, 1.1, 0]), ...both('wrist', [0, 0.85, 0]),
+    ...both('hip', [0, 0.9, 0]), ...both('knee', [0, 0.5, 0]), ...both('ankle', [0, 0.08, 0]),
+  } as unknown as Parameters<typeof leanOf>[0]
+  assert.ok(Math.abs(leanOf(upright, 'standing')) < 0.5)
+  assert.ok(Math.abs(leanOf(tipped(upright, 40), 'standing') + 40) < 1)
+  // One foot behind in the air, which was the lower one in the tilted picture.
+  const oneLeg = { ...upright, kneeR: [-0.1, 0.5, -0.1], ankleR: [-0.1, 0.45, -0.5] } as typeof upright
+  const up = tipped(oneLeg, -50)
+  const level = tipped(up, leanOf(up, 'standing'))
+  assert.ok(Math.abs(level.ankleL[2] - level.shoulderL[2]) < 0.12, String([level.ankleL, level.shoulderL]))
+  // Drawn from above, a lying person stands on the toes.
+  const lying = tipped(upright, 70)
+  const flat = tipped(tipped(lying, -60), leanOf(tipped(lying, -60), 'lying'))
+  assert.ok(Math.abs(flat.earL[1] - flat.ankleL[1]) < 0.1)
+  // Legs that are only raised stay where they are.
+  const raised = { ...tipped(upright, 90), ...both('knee', [0, 0.45, -0.9]), ...both('ankle', [0, 0.9, -0.9]) } as typeof upright
+  assert.equal(leanOf(raised, 'lying'), 0)
+
+  const named = (id: string, 分类: string, 姿势名称 = '') => restOf({ id, 分类, 姿势名称 })
+  assert.deepEqual([named('full_single_P024_low', '站姿'), named('full_sexy_P061_front', '趴卧'), named('full_single_P012_low', '坐姿'), named('upper80v2_P019_high', '可爱系', '将发丝挽至耳后'), named('upper80v2_P044_front', '', '俯卧肘撑'), named('pair_a', '站姿')], ['standing', 'lying', undefined, 'standing', undefined, undefined])
+  assert.match(endWords(-1, 0.2), /head is on the left side/)
+  assert.match(endWords(0.1, -0.9), /feet are close to the viewer/)
+  assert.equal(endWords(0.1, 0.1), '')
+  assert.match(feetWords(upright), /Both feet/)
+  assert.match(feetWords(oneLeg), /one straight leg/)
+
+  // A bridge hides the head from somebody who stands at the feet, not from the side or behind the head.
+  const bridge = { ...upright, ...both('ear', [0, 0.12, -0.75]), ...both('shoulder', [0, 0.15, -0.5]), ...both('hip', [0, 0.5, 0]), ...both('knee', [0, 0.5, 0.4]), ...both('ankle', [0, 0.08, 0.4]) } as typeof upright
+  const from = (yaw: number, pitch = 5) => headHidden(bridge, orbit([0, 0.3, 0], yaw, pitch, 4, 40))
+  assert.deepEqual([from(0), from(90), from(180)], [true, false, false])
+  for (const yaw of [0, 35, 90, 180]) assert.equal(headHidden(upright, orbit([0, 0.9, 0], yaw, 30, 4, 40)), false, 'standing')
+})
+
 /** A room of 6 x 5 m with a wall and a box, seen by a camera at 1.4 m that looks down a little. */
 function roomPoints() {
   const tilt = (8 * Math.PI) / 180
@@ -755,6 +793,7 @@ test('the person is shot on white, then put into the measured place and drawn ag
     }
     assert.deepEqual(referenceOrder(workflow, '118'), framing ? ['114'] : ['114', '12'], 'the montage, then the face when it is in the picture')
     assert.deepEqual(workflow['102'].inputs.image, ['48', 0])
+    assert.deepEqual([workflow['123'].inputs.latent_image, workflow['123'].inputs.sigmas], [['114', 0], ['132', 1]], 'drawn from the montage, not from nothing')
     const save = Object.values(workflow).find((node) => node.class_type === 'SaveImage')!
     assert.deepEqual(save.inputs.images, ['119', 0], 'the person in the place is saved; a close-up needs no further step')
     assert.deepEqual([workflow['111'].inputs.x, workflow['103'].inputs.width, workflow['126'].inputs.width], [300, 600, 1200])
@@ -772,8 +811,9 @@ test('the person is shot on white, then put into the measured place and drawn ag
   assert.match(blendPrompt('photo'), /Every arm, hand, leg and foot stays/)
   assert.doesNotMatch(blendPrompt('photo', { framing: 'shoes' }), /Every arm/, 'a detail does not show them all')
   assert.doesNotMatch(blendPrompt('photo', { light: 'low-key picture', dark: true }), /low-key/, 'the pictures are dark already')
-  assert.match(blendPrompt('photo', { framing: 'legs' }), /rests on the ground/)
-  assert.doesNotMatch(blendPrompt('photo', { framing: 'face' }), /ground, which/)
+  assert.match(blendPrompt('photo', { framing: 'legs' }), /touches the ground at the same places/)
+  assert.doesNotMatch(blendPrompt('photo', { framing: 'face' }), /touches the ground/)
+  assert.doesNotMatch(blendPrompt('photo'), /rests|under the body/, 'it made standing people sit down')
   assert.match(blendPrompt('photo', { framing: 'close' }), /head and shoulders[^]*face is that of image 2/)
   assert.deepEqual(personCut({ left: 500, right: 700, top: 700, bottom: 1520 }, 1200, 1600), { x: 225, y: 600, width: 750, height: 1000 })
   assert.deepEqual(personCut({ left: 0, right: 1199, top: 0, bottom: 1599 }, 1200, 1600), { x: 0, y: 0, width: 1200, height: 1600 })

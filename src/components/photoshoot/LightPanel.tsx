@@ -3,9 +3,9 @@ import { BoxIcon, CheckIcon, Columns2Icon, Maximize2Icon, SunIcon, SunMediumIcon
 import { useState } from 'react'
 import { Section } from '@/components/common/FormSection'
 import { PickTile } from '@/components/common/PickTile'
-import { LightBall } from '@/components/light/LightBall'
 import { LightCompare } from '@/components/light/LightCompare'
 import { type LightOption, lightOptions } from '@/components/light/lightOptions'
+import { LightSample } from '@/components/light/LightSample'
 import { LightStage } from '@/components/light/LightStage'
 import { Button } from '@/components/ui/button'
 import { t } from '@/i18n'
@@ -32,11 +32,10 @@ export function LightPanel({ set }: { set: PoseSet }) {
           note={light.effect}
           picked={light.id === chosen}
           onPick={() => choose(light.id === chosen ? undefined : light)}
-          image={light.face ?? light.url}
-          aspect="aspect-4/5"
+          aspect="aspect-2/3"
           corner={<button type="button" aria-label={t('大图对比：{name}', { name: light.name })} title={t('大图对比')} onClick={() => setCompared(light.id)} className="absolute top-1.5 right-1.5 flex size-9 items-center justify-center rounded-full bg-black/60 text-white hover:bg-black/85"><Maximize2Icon className="size-4" /></button>}
         >
-          <LightBall light={light.reading} className="absolute right-2 bottom-2 w-[30%] rounded-md shadow-md" />
+          <LightSample light={light.reading} photo={light.url} />
         </PickTile>
       ))}
     </div>
@@ -46,7 +45,7 @@ export function LightPanel({ set }: { set: PoseSet }) {
   return (
     <Section
       title={t('布光')}
-      desc={t('人物与姿势都相同，只有光不同。角落的灰球显示光与影落在哪里。')}
+      desc={t('泥塑人像都相同，只有光不同。下方的灰球显示光与影落在哪里，俯视图显示灯的位置。')}
       actions={<><Button size="sm" variant="ghost" className="min-h-9 bg-background" onClick={() => setCompared(chosen ?? 'preset-window')}><Columns2Icon />{t('大图对比')}</Button><Button size="sm" variant="ghost" className="min-h-9 bg-background" asChild><Link to="/light"><SunIcon />{t('从照片读取布光')}</Link></Button></>}
     >
       <button type="button" aria-pressed={!chosen} onClick={() => choose()} className={cn('flex min-h-12 items-center gap-3 rounded-xl bg-background px-3 py-2 text-left text-sm ring-inset transition', chosen ? 'hover:ring-2 hover:ring-foreground/40' : 'ring-3 ring-(--pick)')}>

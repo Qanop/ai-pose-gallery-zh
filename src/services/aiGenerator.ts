@@ -735,6 +735,12 @@ async function trackComfyTask(params: {
   }
 }
 
+/** After the line about the pose, or at the end of an own prompt. */
+const withEnds = (prompt: string, words = '') => {
+  if (!words) return prompt
+  return /^Pose: .*$/m.test(prompt) ? prompt.replace(/^Pose: .*$/m, (line) => `${line} ${words}.`) : `${prompt}\n${words}.`
+}
+
 async function turnedPicture(config: ApiConfig, pose: PoseItem) {
   const { canReadBodies, turnedPose } = await import('@/services/comfyBody')
   if (!(await canReadBodies(config))) throw new Error(`[ComfyUI] ${t('改变拍摄角度需要 SAM 3D Body 模型。请安装模型，或在姿势设置中重置拍摄角度。')}`)
@@ -746,7 +752,7 @@ async function framedPose(config: ApiConfig, pose: PoseItem): Promise<PosePictur
   const view = isTurned(pose) ? await turnedPicture(config, pose) : undefined
   const url = view ? (pose.useDepth ? view.depth : view.url) : pose.adultBody ? await adultPoseImage(pose) : poseImagePath(pose)
   // Two people in one picture do not share a head to frame.
-  if (!pose.framing || pose.id.startsWith('pair')) return { url }
+  if (!pose.framing || pose.id.startsWith('pair')) return { url, words: view?.words }
   const { width, height } = await loadImage(url)
   const drawn = () => (pose.fromBody || view ? null : drawnHead(pose, width, height))
   const body = () => import('@/services/comfyBody').then(({ headOfPose }) => headOfPose(config, pose, width, height, view?.url)).catch(() => null)
@@ -890,7 +896,7 @@ async function generateWithComfyUi(params: {
     const inputs = workflow[cp.promptNodeId].inputs
     for (const field of ['prompt', 'text', 'string', 'positive']) {
       if (typeof inputs[field] === 'string') {
-        inputs[field] = withLoraWords(prompt, loras)
+        inputs[field] = withLoraWords(withEnds(prompt, posePicture?.words), loras)
         break
       }
     }
