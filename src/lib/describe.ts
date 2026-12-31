@@ -26,8 +26,9 @@ Answer with one line of 5 to 10 short phrases separated by commas, nothing else.
 Name every item only once. Do not guess what is hidden or outside the picture and do not list what is missing. Write bare legs or barefoot only when you see bare skin there; sheer stockings and tights are not bare.
 No body, hair, pose or place.`,
   worn: `List the clothes in this picture, for a tailor who sews them again. They hang on an invisible mannequin: pale, gray or see-through areas inside or between the clothes are not clothing and must not be listed.
-Answer with one line of 3 to 8 short phrases separated by commas, nothing else. Give every item its color, material and cut, for example: white cropped lace camisole, open sheer blue blouse with long puff sleeves, dark blue wide jeans, black ankle boots.
-Say which parts of the body a garment leaves open, for example: with bare shoulders. Start with the garment next to the skin, then the layers over it, then what covers the legs, then the shoes, then jewelry, hats and belts.
+Answer with one line of 3 to 8 short phrases separated by commas, nothing else. Give every item its color, material, cut and length, for example: white cropped lace camisole, open sheer blue blouse with long puff sleeves, ankle-length pleated red wool skirt, black ankle boots.
+For a skirt, dress or coat look where the hem ends on the leg: mini, knee-length, mid-calf or ankle-length.
+Only where you see bare skin, say which part of the body a garment leaves open, for example: with bare shoulders. Start with the garment next to the skin, then the layers over it, then what covers the legs, then the shoes, then jewelry, hats and belts.
 Leave out bags and everything that is held in a hand. Name every item only once. Do not guess what is hidden and do not list what is missing. No body, pose, place or background.`,
   scene: `Describe this place for a photographer, as if nobody was there.
 Answer with one line of 4 to 8 short phrases separated by commas, nothing else. First phrase: what kind of place it is, in 2 to 4 words. Then walls, floor, windows, large furniture with its position, and the light.

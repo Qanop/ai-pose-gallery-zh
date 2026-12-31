@@ -26,7 +26,7 @@ import { changedLine, HISTORY_LIMIT, type PromptVersion, recordVersion, saveVers
 import { figureBox, findHead, headScale, neckPoint, shrinkHead } from '../src/lib/poseProportions'
 import { DEFAULT_LIGHT } from '../src/lib/lightSetup'
 import { zipFiles } from '../src/lib/zip'
-import { setKnownOutfits } from '../src/lib/outfitWords'
+import { longHems, setKnownOutfits } from '../src/lib/outfitWords'
 import { bodyPicture, bodyWords, headSide, sitsAtTable } from '../src/lib/poseWords'
 import { poseText, shotPromptTemplate } from '../src/lib/shotPrompt'
 import { candidatePresets, posePresets } from '../src/lib/comfyPresets'
@@ -456,6 +456,15 @@ test('the prompt describes the outfit by its picture, not by its short library n
     setKnownOutfits({ o: 'blue coat' })
     assert.match(prompt(customOutfit('o', 'Coat', 'data:,O', 'long red coat')), /\(blue coat\)/, 'a corrected text wins')
   } finally { setKnownOutfits({}) }
+})
+
+test('a long skirt says that it covers the legs of the mannequin', () => {
+  const long = 'long dark gray pleated skirt that covers the legs down to the ankles'
+  assert.equal(longHems('blue top, dark gray pleated skirt to ankle-length, black sandals'), `blue top, ${long}, black sandals`)
+  assert.equal(longHems('ankle-length dark gray pleated skirt'), long)
+  assert.equal(longHems(long), long)
+  assert.equal(longHems('red pleated hakama skirt'), 'long red pleated hakama skirt that covers the legs down to the ankles')
+  for (const same of ['navy pleated mini skirt', 'red ankle-length dress, high slit', 'full-length trousers', 'short black hakama', '']) assert.equal(longHems(same), same)
 })
 
 test('library poses say what the body does and on which side the head is', () => {
