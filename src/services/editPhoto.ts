@@ -1,5 +1,5 @@
 // The tools of the photo editor that need ComfyUI, and those that work with every pixel of the photo.
-import { anglePrompt, COVER, blendPrompt, emptyPrompt, EXTEND_PROMPT, fixPrompt, type FixKind, magicPrompt, OBJECT_SCREEN, placedMagicPrompt, posePrompt, settlePrompt, SHARPEN_PROMPT, softPrompt } from '@/lib/editPrompts'
+import { anglePrompt, COVER, blendPrompt, emptyPrompt, EXTEND_PROMPT, fixPrompt, type FixKind, magicPrompt, OBJECT_SCREEN, placedMagicPrompt, posePrompt, settlePrompt, SHARPEN_PROMPT, type SoftKind, softPrompt } from '@/lib/editPrompts'
 import { blendMasked, type Box, cutBox, followColors, maskIn, partBox, pastePart, softBorder } from '@/lib/editPicture'
 import { coverOf, type Depths, enclosed, type Ground, type Home, homeOf, readGround } from '@/lib/moveObject'
 import { surfaceWorkflow } from '@/lib/lightSetup'
@@ -45,9 +45,10 @@ export async function fixPhoto(config: ApiConfig, url: string, kind: Exclude<Fix
 const withoutFeet = ({ data, width, height }: Mask): Mask => ({ data: data.map((v, i) => v * Math.min(1, Math.max(0, (0.8 - Math.floor(i / width) / height) / 0.15))), width, height })
 
 /** Wings, flames, a magic circle: drawn around the person, who comes back from the photo in the light of the effect. */
-export async function addMagic(config: ApiConfig, url: string, words: string, keep: Mask | null, { front = false, soft = false } = {}): Promise<Blob> {
+export async function addMagic(config: ApiConfig, url: string, words: string, keep: Mask | null, { front = false, soft, veil = 1 }: { front?: boolean; soft?: SoftKind; veil?: number } = {}): Promise<Blob> {
   const photo = await pixels(url)
-  const drawn = await read(await edit(config, await smaller(photo), (soft ? softPrompt : magicPrompt)(words), true), photo.width, photo.height)
+  const drawn = await read(await edit(config, await smaller(photo), soft ? softPrompt(words, soft) : magicPrompt(words), true), photo.width, photo.height)
+  if (veil < 1) for (let i = 0; i < drawn.data.length; i++) drawn.data[i] = photo.data[i] + (drawn.data[i] - photo.data[i]) * veil
   return toPhoto(keep ? restorePerson(photo, drawn, front ? withoutFeet(keep) : keep, 0.9) : drawn)
 }
 
