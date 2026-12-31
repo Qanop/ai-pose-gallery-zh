@@ -76,9 +76,9 @@ export const ROOM_SHOT = { plate: '100', mask: '101', prompt: '113', shading: '1
 export function withRoomShot(workflow: ComfyWorkflow, { from, to, size }: Pick<RoomPaste, 'to' | 'from' | 'size'>, portraitNodeId: string, prompt: string, { lit = false, dark = false, face = true } = {}): ComfyWorkflow | null {
   const next: ComfyWorkflow = structuredClone(workflow)
   const first = (name: string) => Object.entries(next).find(([, node]) => node.class_type === name)
-  const [person, sampler, guider, scheduler, words, noise] = ['VAEDecode', 'SamplerCustomAdvanced', 'CFGGuider', 'Flux2Scheduler', 'CLIPTextEncode', 'RandomNoise'].map(first)
+  const [person, sampler, guider, scheduler, latent, words, noise] = ['VAEDecode', 'SamplerCustomAdvanced', 'CFGGuider', 'Flux2Scheduler', 'EmptyFlux2LatentImage', 'CLIPTextEncode', 'RandomNoise'].map(first)
   const portrait = next[`${portraitNodeId}2`]
-  if (!person || !sampler || !guider || !scheduler || !words || !noise || portrait?.class_type !== 'VAEEncode') return null
+  if (!person || !sampler || !guider || !scheduler || !latent || !words || !noise || portrait?.class_type !== 'VAEEncode') return null
   const { x, y, width, height } = to
   const vae = person[1].inputs.vae
   const add = (id: string, class_type: string, title: string, inputs: Record<string, unknown>) => { next[id] = { inputs, class_type, _meta: { title: `场景合成 · ${title}` } } }
@@ -138,10 +138,9 @@ export function withRoomShot(workflow: ComfyWorkflow, { from, to, size }: Pick<R
   add('118', 'CFGGuider', 'CFG 引导', { ...guider[1].inputs, positive, negative: ['117', 0] })
   add('120', 'GetImageSize', '尺寸', { image: ['112', 0] })
   add('121', 'Flux2Scheduler', '调度', { ...scheduler[1].inputs, width: ['120', 0], height: ['120', 1] })
-  // From an empty canvas the model sometimes added legs or a second person. Beginning one step later, with the montage,
-  // keeps what is there. Two steps later the white edge around the person stays.
-  add('132', 'SplitSigmas', '从拼图开始', { sigmas: ['121', 0], step: 1 })
-  add('123', 'SamplerCustomAdvanced', '采样', { ...sampler[1].inputs, noise: [noise[0], 0], guider: ['118', 0], sigmas: ['132', 1], latent_image: ['114', 0] })
+  // From nothing, not from the montage: that kept the white edge around the person and gave no shadow on the ground.
+  add('122', 'EmptyFlux2LatentImage', '画布', { ...latent[1].inputs, width: ['120', 0], height: ['120', 1] })
+  add('123', 'SamplerCustomAdvanced', '采样', { ...sampler[1].inputs, noise: [noise[0], 0], guider: ['118', 0], sigmas: ['121', 0], latent_image: ['122', 0] })
   add('119', 'VAEDecode', 'VAE 解码', { samples: ['123', 0], vae })
   return next
 }

@@ -793,7 +793,7 @@ test('the person is shot on white, then put into the measured place and drawn ag
     }
     assert.deepEqual(referenceOrder(workflow, '118'), framing ? ['114'] : ['114', '12'], 'the montage, then the face when it is in the picture')
     assert.deepEqual(workflow['102'].inputs.image, ['48', 0])
-    assert.deepEqual([workflow['123'].inputs.latent_image, workflow['123'].inputs.sigmas], [['114', 0], ['132', 1]], 'drawn from the montage, not from nothing')
+    assert.deepEqual([workflow['123'].inputs.latent_image, workflow['123'].inputs.sigmas], [['122', 0], ['121', 0]], 'drawn from nothing: a start from the montage keeps its white edges')
     const save = Object.values(workflow).find((node) => node.class_type === 'SaveImage')!
     assert.deepEqual(save.inputs.images, ['119', 0], 'the person in the place is saved; a close-up needs no further step')
     assert.deepEqual([workflow['111'].inputs.x, workflow['103'].inputs.width, workflow['126'].inputs.width], [300, 600, 1200])
