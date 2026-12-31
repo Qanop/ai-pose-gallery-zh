@@ -23,6 +23,7 @@ const STANDARD: Record<string, string> = {
   P033: 'kneeling on one knee, the other foot flat on the floor, forearms resting on the raised knee',
   P034: 'kneeling upright on both knees, the upper body leaning back, head tilted back, arms hanging down',
   P035: 'kneeling upright on both knees, both arms stretched straight up',
+  // Without the word "hands": the drawing shows them, and named as well they became three.
   P036: 'kneeling upright on both knees, one hand in the hair, the other hand on the hip',
   P037: 'kneeling on one knee, the other foot flat on the floor, one hand at the chin, the other hand on the thigh, head tilted up',
   P038: 'kneeling on both knees, leaning far to one side with that hand on the floor, the other arm stretched up',
@@ -84,7 +85,7 @@ const SECOND: Record<string, string> = {
   P031: 'kneeling upright on both knees, both hands behind the head, the back arched',
   P032: 'on both hands and both knees on the floor, the back straight, the head looking forward',
   P035: 'kneeling on one knee, the other foot flat on the floor, one hand on the thigh, the other hand on the hip',
-  P036: 'kneeling on the floor with both knees wide apart, leaning forward on both straight arms, both hands flat on the floor between the knees, the lower legs folded back, both feet in their shoes sticking out behind the hips to the left and right',
+  P036: 'kneeling on the floor with both knees wide apart, the upper body leaning forward, propped on two straight arms, the lower legs folded back, both feet in their shoes sticking out behind the hips to the left and right',
   P038: 'the camel pose of yoga: kneeling on both knees, the back arched far back, both hands holding the heels, the head hanging back',
   P039: 'kneeling upright on both knees, the upper body turned, one hand on the head, the other hand on the hip',
   P040: 'the extended puppy pose of yoga: kneeling on both knees, the chest lowered to the floor, both arms stretched forward on the floor',
