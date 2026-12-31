@@ -114,7 +114,7 @@ const SECOND: Record<string, string> = {
   P074: 'a front split: both legs stretched out flat on the floor in opposite directions, the hips touch the floor, the upper body arched back, both arms reaching up and back',
   P075: 'a side split: sitting upright on the floor, both legs stretched out flat to opposite sides, both hands on the floor in front',
   P076: 'a shoulder stand: the back of the head, shoulders and elbows on the floor, both hands support the back, the body and both legs point straight up, the feet apart',
-  P077: 'sitting back on the heels, leaning back with both hands on the floor behind, the chest lifted',
+  P077: 'kneeling on the floor with both knees down on the floor in front, sitting back on the heels, both lower legs folded flat under the body, leaning back with both hands on the floor behind, the chest lifted',
   P079: 'a shoulder bridge on one leg: the shoulders and both arms on the floor, one foot on the floor, the hips lifted, the other leg pointing straight up',
   P080: 'the reverse tabletop of yoga: both hands and both feet on the floor, the belly faces up, the body flat like a table, the knees bent',
 }
