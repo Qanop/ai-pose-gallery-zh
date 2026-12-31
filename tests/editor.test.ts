@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { blendMasked, cutBox, followColors, maskIn, partBox, pastePart, softBorder } from '../src/lib/editPicture'
-import { emptyPrompt, fixPrompt, MAGIC_IDEAS, magicPrompt, placedMagicPrompt, settlePrompt } from '../src/lib/editPrompts'
+import { emptyPrompt, fixPrompt, MAGIC_GROUPS, MAGIC_IDEAS, magicPrompt, placedMagicPrompt, settlePrompt, softPrompt } from '../src/lib/editPrompts'
 import { type EditPhoto, type EditStep, redoTo, stepOf, undoTo, unused, withoutStep, withStep } from '../src/lib/editSteps'
 import { EFFECT_LOOKS, EFFECTS, gather, IN_FRONT, newEffect, scatter } from '../src/lib/effects'
 import { frameBox } from '../src/lib/frame'
@@ -179,9 +179,21 @@ test('pieces of an effect move into the painted cells', () => {
 
 test('a painted effect is described alone, without a place around the person', () => {
   for (const { label, here } of MAGIC_IDEAS) { assert.ok(here, label); assert.doesNotMatch(here!, /person|behind|around/) }
-  const prompt = placedMagicPrompt(MAGIC_IDEAS[2].here!)
+  const prompt = placedMagicPrompt(MAGIC_GROUPS[2].ideas[2].here!)
   assert.match(prompt, /magenta shape/)
   assert.match(prompt, /People stay dressed/)
+})
+
+test('gentle effects keep the framing of a close-up and can lie behind the person', () => {
+  const soft = MAGIC_IDEAS.filter(({ behind }) => behind)
+  assert.equal(soft.length, MAGIC_GROUPS[0].ideas.length + MAGIC_GROUPS[1].ideas.length)
+  assert.equal(new Set(MAGIC_IDEAS.map(({ label }) => label)).size, MAGIC_IDEAS.length)
+  for (const { label, words, behind } of soft) {
+    // The model zooms out to show what is named.
+    for (const text of [words, behind!]) assert.doesNotMatch(softPrompt(text), /\b(?:shoes|feet|legs|ground|floor)\b/, label)
+    assert.doesNotMatch(behind!, /in front|camera/, label)
+  }
+  assert.match(softPrompt('petals.'), /same view.*\n.*: petals\. The face stays free\.\nPeople stay dressed\./)
 })
 
 const same = (a: number, b: number) => Math.abs(a - b) < 1e-6

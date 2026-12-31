@@ -20,7 +20,7 @@ export function fixPrompt(kind: Exclude<FixKind, 'back'>, words: string, brushed
   return `Change only this in image 1: ${say}.\n${REST} ${DRESSED} ${FITS}\n${END}`
 }
 
-export interface Idea { label: string; words: string; /** The effect alone, for a painted place. */ here?: string; /** Lies in front of the person at the lower edge. */ front?: boolean }
+export interface Idea { label: string; words: string; /** The effect alone, for a painted place. */ here?: string; /** Lies in front of the person at the lower edge. */ front?: boolean; /** A gentle effect, which is drawn before the person or, in these words, only behind them. */ behind?: string }
 
 export const REPAIR_IDEAS: Idea[] = [
   { label: '手与手指', words: 'the hand is natural with five well formed fingers' },
@@ -31,8 +31,28 @@ export const REPAIR_IDEAS: Idea[] = [
   { label: '边缘干净', words: 'the outline between the person and the background is clean, without a light or dark fringe' },
 ]
 
+/** Gentle things in the air. "On the ground" or "at the feet" would make the model zoom out of a close-up until they fit. */
+const NEAR = 'one or two close to the camera are large and softly blurred'
+const AIR = 'float in the air in front of and around the person'
+const KEEPS = 'The photo keeps its brightness and colors'
+const SEASON_IDEAS: Idea[] = [
+  { label: '春日花瓣', words: `a few pale pink cherry blossom petals drift through the air in front of and around the person, ${NEAR}`, behind: 'pale pink cherry blossom petals drift through the air behind the person, softly blurred', here: 'pale pink cherry blossom petals drifting in the air' },
+  { label: '夏日微风', words: 'a bright airy summer day: soft warm sunlight on the person and the place, a few white dandelion seeds float in the air, and a few fresh green leaves close to the camera are softly blurred in the corners of the picture. The face is bright, and skin, hair and clothes keep their full colors', behind: 'a bright airy summer day: soft warm sunlight falls in from behind the person, and white dandelion seeds float in the air behind them. The face is bright, and skin, hair and clothes keep their full colors', here: 'white dandelion seeds floating in soft warm sunlight' },
+  { label: '秋日落叶', words: `a few autumn leaves in red, orange and gold drift through the air in front of and around the person, ${NEAR}`, behind: 'autumn leaves in red, orange and gold drift through the air behind the person, softly blurred', here: 'falling autumn leaves in red, orange and gold' },
+  { label: '冬日积雪', words: 'gentle snowfall with soft flakes in the air, and a little fresh white snow lies on top of the things in the place and lightly on the hair and shoulders', behind: 'gentle snowfall with soft flakes in the air behind the person, and a little fresh white snow lies on top of the things in the place', here: 'a soft layer of fresh white snow' },
+]
+const SOFT_IDEAS: Idea[] = [
+  { label: '红绸飘带', words: 'one long flowing ribbon of thin translucent red silk fabric floats in the air close to the camera, softly blurred, and sweeps along the lower edge and up one side of the picture', behind: 'one long flowing ribbon of thin translucent red silk fabric flies through the air behind the person in a wide curve and shows on both sides', here: 'a flowing ribbon of thin translucent red silk fabric' },
+  { label: '白色薄纱', words: 'one narrow veil of very thin see-through white tulle floats in the air close to the camera, softly blurred, and curves along the lower edge and up one side of the picture. Everything behind it shows through', behind: 'long veils of very thin see-through white tulle float in the air behind the person and show on both sides', here: 'a floating veil of very thin see-through white tulle' },
+  { label: '轻盈水花', words: 'a graceful splash of clear water with fine sparkling drops is frozen in the air and sweeps in a curve in front of and around the lower part of the person', behind: 'a graceful splash of clear water with fine sparkling drops is frozen in the air behind the person in a wide curve and shows on both sides', here: 'a graceful splash of clear water with fine sparkling drops' },
+  { label: '白色羽毛', words: `a few soft white feathers ${AIR}, ${NEAR}`, behind: 'soft white feathers float in the air behind the person, softly blurred', here: 'soft white feathers floating in the air' },
+  { label: '肥皂泡', words: `a few small soap bubbles with soft rainbow colors ${AIR}, ${NEAR}`, behind: 'small soap bubbles with soft rainbow colors float in the air behind the person', here: 'small soap bubbles with soft rainbow colors' },
+  { label: '萤火微光', words: `tiny warm glowing lights like fireflies ${AIR}, ${NEAR}. ${KEEPS}`, behind: `tiny warm glowing lights like fireflies float in the air behind the person, softly blurred. ${KEEPS}`, here: 'tiny warm glowing lights like fireflies' },
+  { label: '蓝色蝴蝶', words: `a few delicate pale blue butterflies fly in the air around the person, ${NEAR}`, behind: 'a few delicate pale blue butterflies fly in the air behind the person', here: 'a few delicate pale blue butterflies' },
+  { label: '薄雾', words: `thin soft white mist drifts along the lower edge of the picture. The person and the place above it are clear, with full contrast`, behind: `thin soft white mist drifts low in the place behind the person. ${KEEPS}`, here: 'thin soft white mist' },
+]
 /** Things around the person that an image model draws better than a calculation. */
-export const MAGIC_IDEAS: Idea[] = [
+const FANTASY_IDEAS: Idea[] = [
   { label: '发光翅膀', words: 'large translucent glowing wings of light behind the back of the person', here: 'large translucent glowing wings of light' },
   { label: '魔法阵', words: 'a large glowing magic circle with fine ornaments floating behind the person', here: 'a glowing magic circle with fine ornaments' },
   { label: '火焰', words: 'dynamic flames and glowing embers around and behind the person', here: 'one burning flame with a few embers' },
@@ -42,6 +62,13 @@ export const MAGIC_IDEAS: Idea[] = [
   { label: '冰晶', words: 'sharp glowing ice crystals growing from the ground behind the person', here: 'sharp glowing ice crystals' },
   { label: '闪电', words: 'bright branching lightning behind the person', here: 'bright branching lightning' },
 ]
+export const MAGIC_GROUPS = [{ label: '四季', ideas: SEASON_IDEAS }, { label: '轻柔点缀', ideas: SOFT_IDEAS }, { label: '奇幻', ideas: FANTASY_IDEAS }] as const
+export const MAGIC_IDEAS: Idea[] = MAGIC_GROUPS.flatMap(({ ideas }) => ideas)
+
+/** Names neither shoes nor a position: a close-up would become a picture of the whole person. */
+export const softPrompt = (words: string) => `Image 1 stays exactly the same view: the framing, the pose, every shape and its size, the face, the hair and the clothes. Nothing is moved or zoomed.
+Only this is added, like in a finished cosplay photo: ${clean(words)}. The face stays free.
+${DRESSED}\n${END}`
 export const magicPrompt = (words: string) => `Add a special effect to image 1, like in a finished cosplay photo: ${clean(words)}.
 The person stays exactly the same: same pose, position, size, face, hair, clothes and shoes. The place and the camera stay the same.
 The effect casts its light on the person and the place.\n${END}`

@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { t } from '@/i18n'
-import { MAGIC_IDEAS } from '@/lib/editPrompts'
+import { MAGIC_GROUPS, MAGIC_IDEAS } from '@/lib/editPrompts'
 import { softBorder } from '@/lib/editPicture'
 import { drawEffects, drawEffectsIn, type Effect, EFFECT_LOOKS, type EffectId, EFFECTS, newEffect } from '@/lib/effects'
 import { fromCanvas, maskCanvas, toCanvas } from '@/lib/pictureCanvas'
@@ -21,6 +21,8 @@ const WAYS = [{ id: 'now', label: '即时特效', icon: WandSparklesIcon }, { id
 const IDS = Object.keys(EFFECTS) as EffectId[]
 /** These have nothing to work on without a person. */
 const NEEDS_PERSON: EffectId[] = ['aura', 'blur', 'dim']
+
+const DEPTHS = [{ id: 'around', label: '人物前后' }, { id: 'behind', label: '只在人物身后' }] as const
 
 type Where = 'all' | 'in' | 'out'
 const WHERE: readonly { id: Where; label: string }[] = [{ id: 'all', label: '整张照片' }, { id: 'in', label: '我涂抹的地方' }, { id: 'out', label: '涂抹以外' }]
@@ -106,28 +108,36 @@ function DrawnEffects({ tabs, ...props }: ToolProps & { tabs: React.ReactNode })
   const [idea, setIdea] = useState('')
   const [words, setWords] = useState('')
   const [keep, setKeep] = useState(true)
+  const [depth, setDepth] = useState<(typeof DEPTHS)[number]['id']>('around')
   const picked = MAGIC_IDEAS.find(({ label }) => label === idea)
-  const say = (alone: boolean) => [alone ? picked?.here : picked?.words, words.trim()].filter(Boolean).join(', ')
+  const soft = Boolean(picked?.behind), behind = soft ? depth === 'behind' : keep
+  const say = (alone: boolean) => [alone ? picked?.here : soft && behind ? picked?.behind : picked?.words, words.trim()].filter(Boolean).join(', ')
   const text = say(false)
   const apply = (all: boolean) => {
     const area = where === 'in' ? pad.read() : null
     for (const item of all ? photos : [photo]) void runEdit(item, [picked && t(picked.label), words.trim().slice(0, 40)].filter(Boolean).join(' · '), async (url, from) => {
       const { addMagic, placeMagic } = await import('@/services/editPhoto')
-      const person = keep ? await personOf(config, from) : null
+      const person = behind ? await personOf(config, from) : null
       // Smoke at the feet lies in front of the person, also where it was painted.
       if (area) return { kind: 'effects', blob: await placeMagic(config, url, say(true), area, picked?.front ? null : person), rebuilt: true }
-      return { kind: 'effects', blob: await addMagic(config, url, text, person, picked?.front), rebuilt: true, moved: !person }
+      return { kind: 'effects', blob: await addMagic(config, url, text, person, { front: picked?.front, soft }), rebuilt: true, moved: !person }
     })
     pad.finish()
   }
   return (
-    <Panel title={t('特效')} hint={t('模型在人物周围绘制特效与它发出的光，人物来自原照片。')} action={<Apply label={t('绘制特效')} ai reason={!ready ? t('需要 ComfyUI 与 FLUX.2 klein。') : !text ? t('请选择或描述一种特效。') : unpainted ? t('请先在照片上涂抹。') : undefined} all={where === 'all' ? { count: photos.length, onClick: () => apply(true) } : undefined} onClick={() => apply(false)} />}>
+    <Panel title={t('特效')} hint={t('模型绘制特效与它的光。轻柔的特效可在人物前面，也可只在身后；每次加一种，可以叠加。')} action={<Apply label={t('绘制特效')} ai reason={!ready ? t('需要 ComfyUI 与 FLUX.2 klein。') : !text ? t('请选择或描述一种特效。') : unpainted ? t('请先在照片上涂抹。') : undefined} all={where === 'all' ? { count: photos.length, onClick: () => apply(true) } : undefined} onClick={() => apply(false)} />}>
       {tabs}
-      <Chips label={t('特效')} options={MAGIC_IDEAS.map(({ label }) => ({ id: label, label }))} value={[idea]} onPick={(id) => setIdea(idea === id ? '' : id)} />
+      {MAGIC_GROUPS.map(({ label, ideas }) => (
+        <div key={label}>
+          <Heading>{t(label)}</Heading>
+          <Chips label={t(label)} options={ideas.map(({ label: name }) => ({ id: name, label: name }))} value={[idea]} onPick={(id) => setIdea(idea === id ? '' : id)} />
+        </div>
+      ))}
+      {soft && <Tabs label={t('位置')} options={DEPTHS} value={depth} onPick={setDepth} />}
       <Field label={picked ? t('自己补充（可留空）') : t('描述特效')} htmlFor="magic-words"><Textarea id="magic-words" rows={2} className="bg-background" value={words} placeholder={t('例如：蓝色的魔法烟雾从手中升起')} onChange={(event) => setWords(event.target.value)} /></Field>
       {view}
       {where === 'in' && <p className="text-xs leading-relaxed text-muted-foreground">{t('按特效应有的形状涂抹：模型会把涂抹的形状画成特效。')}</p>}
-      {cut && <label className="flex min-h-9 items-center justify-between gap-3 text-sm">{t('人物保持原样')}<Switch checked={keep} onCheckedChange={setKeep} /></label>}
+      {cut && !soft && <label className="flex min-h-9 items-center justify-between gap-3 text-sm">{t('人物保持原样')}<Switch checked={keep} onCheckedChange={setKeep} /></label>}
       <LoraFold />
     </Panel>
   )
