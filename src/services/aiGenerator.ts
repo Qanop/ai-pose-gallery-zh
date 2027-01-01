@@ -11,6 +11,7 @@ import { CLOSE_UP, promptFamily } from '@/lib/shotPrompt'
 import { isTurned } from '@/lib/poseView'
 import { poseImagePath } from '@/lib/recipeImages'
 import { t } from '@/i18n'
+import { ENCODER_NODE, encoderFile, encoderFor, GGUF_ENCODER_NODE, isGguf, withEncoder } from '@/lib/textEncoder'
 import { activeLoras, fileName, LORA_NODE, lorasFor, loraTitle, withLoras, withLoraWords } from '@/lib/loras'
 import { ComfyAsleepError, wakeComfy } from './comfyWake'
 import {
@@ -791,7 +792,16 @@ async function generateWithComfyUi(params: {
   await wakeComfy(baseUrl)
   await testComfyConnection(baseUrl, apiKey)
   const loras = lorasFor(cp.workflowJson, cp.loras)
+  const encoder = encoderFor(cp.workflowJson, cp.encoders)
   const schemas = await fetchComfyObjectInfo(baseUrl, apiKey, withLoras(cp.workflowJson, loras))
+  if (encoder && encoderFile(cp.workflowJson)) {
+    const node = isGguf(encoder) ? GGUF_ENCODER_NODE : ENCODER_NODE
+    Object.assign(schemas, await fetchComfyObjectInfo(baseUrl, apiKey, JSON.stringify({ 1: { class_type: node, inputs: {} } })))
+    const files = comboOptions(schemas[node]?.input?.required?.clip_name) ?? []
+    if (!files.some((name) => fileName(name) === fileName(encoder))) {
+      throw new Error(`[ComfyUI] ${t('找不到文本编码器：{name}。请把文件放进 ComfyUI 的 models/text_encoders 文件夹，或在「模型与参数」中换回默认。', { name: fileName(encoder) })}`)
+    }
+  }
   const installed = activeLoras(loras).length ? comboOptions(schemas[LORA_NODE]?.input?.required?.lora_name) : undefined
   const missing = installed ? activeLoras(loras).filter(({ file }) => !installed.some((name) => fileName(name) === fileName(file))) : []
   if (missing.length) {
@@ -799,7 +809,7 @@ async function generateWithComfyUi(params: {
   }
   const extraImageNodes = getWorkflowImages(cp.workflowJson, [cp.portraitNodeId, cp.costumeNodeId, cp.poseNodeId, cp.stitchedNodeId], schemas)
   const extraImages = recipe.workflowImagesIdentity === workflowIdentity(cp.workflowJson) ? recipe.workflowImages || {} : {}
-  const selectedJson = withLoras(applyWorkflowOverrides(cp.workflowJson, cp.parameterOverrides, schemas), loras)
+  const selectedJson = withEncoder(withLoras(applyWorkflowOverrides(cp.workflowJson, cp.parameterOverrides, schemas), loras), encoder)
   const check = await checkComfyWorkflow(baseUrl, apiKey, selectedJson, [
     cp.portraitNodeId,
     cp.costumeNodeId,

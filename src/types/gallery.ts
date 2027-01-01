@@ -164,6 +164,8 @@ export interface ComfyUiParams {
   parameterOverrides?: WorkflowParameterOverrides
   /** By model file, because a LoRA fits only one model. */
   loras?: Record<string, LoraChoice[]>
+  /** Another text encoder than the one in the workflow, also by model file. */
+  encoders?: Record<string, string>
   workflowPreset: 'qwen2509_3img' | 'qwen2509_2img' | 'flux2klein_3img' | 'flux2klein_2img' | 'qwen21_3img' | 'qwen21_2img' | 'custom'
   workflowJson: string
   promptNodeId: string

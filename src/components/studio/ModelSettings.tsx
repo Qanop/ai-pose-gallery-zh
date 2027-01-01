@@ -5,6 +5,7 @@ import {
 import { type ChangeEvent, useMemo, useRef, useState } from 'react'
 import { Field, type Fold, Section } from '@/components/common/FormSection'
 import { GptSizeFields } from '@/components/studio/GptSizeFields'
+import { EncoderPicker } from '@/components/studio/EncoderPicker'
 import { LoraPicker } from '@/components/studio/LoraPicker'
 import { WorkflowParameters } from '@/components/studio/WorkflowParameters'
 import { Button } from '@/components/ui/button'
@@ -18,6 +19,7 @@ import { applyWorkflowOverrides, workflowIdentity } from '@/lib/comfyWorkflowPar
 import { getGptInputFidelity } from '@/lib/gptImageCapabilities'
 import { lorasFor, withLoras, withLoraWords } from '@/lib/loras'
 import { toast } from '@/lib/notifications'
+import { encoderFor, withEncoder } from '@/lib/textEncoder'
 import {
   autoDetectComfyMappings, checkComfyWorkflow, type ComfyCheckResult, comfyPresetParams, type ComfyPresetId, COMFYUI_WORKFLOW_TEMPLATES,
   detectComfyUi, fetchComfyObjectInfo, installedComfyPreset, parseComfyWorkflowNodes, PROVIDER_META, STYLE_PRESETS,
@@ -146,7 +148,7 @@ export function ModelSettings({ title, fold, prompt, showAdvanced, onAdvancedCha
       const cp = apiConfig.comfyuiParams
       const schemas = !original && cp.parameterOverrides?.workflowId === workflowIdentity(cp.workflowJson) ? await fetchComfyObjectInfo(providerCfg.baseUrl, providerCfg.apiKey, cp.workflowJson) : undefined
       const loras = lorasFor(cp.workflowJson, cp.loras)
-      const wf = JSON.parse(original ? cp.workflowJson : withLoras(applyWorkflowOverrides(cp.workflowJson, cp.parameterOverrides, schemas), loras))
+      const wf = JSON.parse(original ? cp.workflowJson : withEncoder(withLoras(applyWorkflowOverrides(cp.workflowJson, cp.parameterOverrides, schemas), loras), encoderFor(cp.workflowJson, cp.encoders)))
       if (!original && cp.promptNodeId && cp.promptNodeId !== 'none' && wf[cp.promptNodeId]?.inputs) {
         const inputs = wf[cp.promptNodeId].inputs
         for (const field of ['prompt', 'text', 'string', 'positive']) {
@@ -484,6 +486,7 @@ export function ModelSettings({ title, fold, prompt, showAdvanced, onAdvancedCha
         )}
 
         {activeProvider === 'comfyui' && (!fold || fold.open) && <Field label={t('LoRA (微调模型)')}><LoraPicker /></Field>}
+        {activeProvider === 'comfyui' && (!fold || fold.open) && <EncoderPicker />}
 
         {activeProvider === 'comfyui' && showAdvanced && <WorkflowParameters onPreview={onPreview} onUploadingChange={onUploadingChange} />}
 

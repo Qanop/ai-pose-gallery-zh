@@ -7,6 +7,7 @@ import { fillGaps, knownPixels, type Pixels, redrawRoom } from '@/lib/roomCamera
 import { adjustCamera, photoView, type PhotoView, swapCamera } from '@/lib/swapCamera'
 import { blurMask, type Mask, montage, readScreen, resizeMask, restorePerson, sameShape, screenFor } from '@/lib/swapPicture'
 import { coverPlace, isCropped, SAME_PERSON, screenPrompt, type SwapPlan, swapPrompt, type SwapStart, swapStarts } from '@/lib/swapPlan'
+import { encoderFor, withEncoder } from '@/lib/textEncoder'
 import { blobToDataUrl } from '@/services/aiGenerator'
 import { FLUX2_KLEIN_SINGLE_IMAGE } from '@/services/aiShared'
 import { comfyFile, hasComfyModel, pixels, readScene, remember, runComfyWorkflow, toUrl, uploadToComfy } from '@/services/comfyBody'
@@ -21,12 +22,13 @@ const SENT = 1600
 
 export const KLEIN = JSON.stringify(FLUX2_KLEIN_SINGLE_IMAGE.workflow)
 
-/** One picture and one instruction in, one picture out. `styled` uses the LoRAs that were chosen for this model. */
+/** One picture and one instruction in, one picture out. `styled` uses the LoRAs and the text encoder that were chosen for this model. */
 export async function edit(config: ApiConfig, picture: Pixels, prompt: string, styled = false): Promise<Blob> {
   const image = await uploadToComfy(config, toUrl(picture), 'studio_swap')
   const loras = styled ? lorasFor(KLEIN, config.comfyuiParams.loras) : []
   const { defaults } = FLUX2_KLEIN_SINGLE_IMAGE
-  const workflow = JSON.parse(withLoras(KLEIN, loras))
+  const encoder = styled ? encoderFor(KLEIN, config.comfyuiParams.encoders) : ''
+  const workflow = JSON.parse(withEncoder(withLoras(KLEIN, loras), encoder))
   workflow[defaults.poseNodeId].inputs.image = image
   workflow[defaults.promptNodeId].inputs.text = withLoraWords(prompt, loras)
   workflow['45'].inputs.noise_seed = Math.floor(Math.random() * 2 ** 48)

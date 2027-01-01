@@ -498,6 +498,7 @@ export function proposalConfig(config: ApiConfig, aspect: PhotoAspect): ApiConfi
       parameterOverrides: undefined,
       // Mannequins, outfits and scenes are copied from a photo; a style would change them.
       loras: undefined,
+      encoders: undefined,
       randomizeSeed: true,
     },
   }

@@ -71,6 +71,18 @@ powershell -ExecutionPolicy Bypass -File .\download-lora.ps1 https://huggingface
 - 提交前在模型加载节点（`UNETLoader`、`UnetLoaderGGUF`、`CheckpointLoaderSimple`）之后接入 `LoraLoaderModelOnly`，所有采样步骤（包括第一步与特写放大）都使用它。「导出 .json」包含所选 LoRA。
 - 白模、换角度、深度图、服装与场景提取不使用 LoRA，否则画风会混进参考图。
 
+## 文本编码器（可选）
+
+文本编码器负责读取提示词。可以把工作流自带的文件（FLUX.2 klein 4B 为 `qwen_3_4b_fp4_flux2.safetensors`）换成同一系列的另一个文件，例如 GGUF 量化版。
+
+1. 把文件放进 ComfyUI 的 `models/text_encoders`。
+2. `.gguf` 文件需要扩展 [ComfyUI-GGUF](https://github.com/city96/ComfyUI-GGUF)：在 ComfyUI Manager 中安装后重启 ComfyUI。
+3. 在「模型与参数」的 LoRA 下方（或照片编辑器的 LoRA 折叠栏）选择「文本编码器」。
+
+- 只列出同一系列、同一大小的文件：Qwen3 4B 与 Qwen3 8B 或 Qwen3-VL 不能互换。选择按模型文件分别保存。
+- 提交前把 `CLIPLoader` 换成对应的文件；GGUF 文件使用 `CLIPLoaderGGUF`。「导出 .json」包含这个选择。
+- 抠图、白模、换角度、深度图、服装与场景提取始终使用自带的编码器。
+
 ## 本地运行
 
 ```bash
