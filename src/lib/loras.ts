@@ -4,7 +4,12 @@ import { parseParameterWorkflow } from '@/lib/comfyWorkflowParameters'
 import type { LoraChoice } from '@/types/gallery'
 
 export const LORA_NODE = 'LoraLoaderModelOnly'
-export const LORA_STRENGTH = { min: 0, max: 1.5, step: 0.05, start: 1 } as const
+export const LORA_STRENGTH = { min: 0, max: 1.5, step: 0.05 } as const
+/** They all pull at the same picture, so the first one leads and the others only add to it. */
+export const startStrength = (loras: LoraChoice[]) => (activeLoras(loras).length ? 0.3 : 0.5)
+/** Together above this, faces, hands and outfits soon drift. */
+export const STRONG_TOGETHER = 1.2
+export const strengthTogether = (loras: LoraChoice[]) => activeLoras(loras).reduce((sum, { strength }) => sum + strength, 0)
 
 /** Loaders whose first output is the image model, with the input that names the file. */
 const MODEL_LOADERS: Record<string, string> = { UNETLoader: 'unet_name', UnetLoaderGGUF: 'unet_name', CheckpointLoaderSimple: 'ckpt_name' }

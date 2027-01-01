@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { proposalConfig } from '../src/lib/photoshoot'
-import { lorasFor, modelFile, withLoras, withLoraWords } from '../src/lib/loras'
+import { lorasFor, modelFile, startStrength, strengthTogether, withLoras, withLoraWords } from '../src/lib/loras'
 import { CLOSE_UP, poseFirstConfig } from '../src/lib/shotPrompt'
 import { comfyPresetParams } from '../src/services/aiGenerator'
 import { loraFacts } from '../src/services/comfyLoras'
@@ -71,4 +71,11 @@ test('the trainer notes in a file give its model and trigger word', () => {
   assert.deepEqual(loraFacts({ 'modelspec.architecture': 'some-model/lora', ss_tag_frequency: '{"1_x":{"tok":1}}' }), { madeFor: 'some-model/lora', words: 'tok' })
   assert.deepEqual(loraFacts({ ss_base_model_version: 'other', ss_tag_frequency: '{"1_x":{"a":1,"b":2}}' }), { madeFor: 'other', words: '' })
   assert.deepEqual(loraFacts(null), { madeFor: '', words: '' })
+})
+
+test('the first LoRA leads, the next ones start lower', () => {
+  assert.equal(startStrength([]), 0.5)
+  assert.equal(startStrength([{ file: 'off.safetensors', strength: 1, on: false }]), 0.5)
+  assert.equal(startStrength([{ file: 'a.safetensors', strength: 0.5 }]), 0.3)
+  assert.equal(strengthTogether(chosen), 2)
 })
