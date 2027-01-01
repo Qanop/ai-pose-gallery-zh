@@ -5,7 +5,7 @@ import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { t } from '@/i18n'
-import { DOSE, DOSES, type Depth, MAGIC_GROUPS, MAGIC_IDEAS } from '@/lib/editPrompts'
+import { DOSE, DOSES, type Depth, MAGIC_GROUPS, MAGIC_IDEAS, type Slant } from '@/lib/editPrompts'
 import { softBorder } from '@/lib/editPicture'
 import { drawEffects, drawEffectsIn, type Effect, EFFECT_LOOKS, type EffectId, EFFECTS, newEffect } from '@/lib/effects'
 import { fromCanvas, maskCanvas, toCanvas } from '@/lib/pictureCanvas'
@@ -25,6 +25,7 @@ const NEEDS_PERSON: EffectId[] = ['aura', 'blur', 'dim']
 const DEPTHS: readonly { id: Depth; label: string }[] = [{ id: 'around', label: '人物前后' }, { id: 'behind', label: '只在人物身后' }]
 
 const SKIES = [{ id: 'outdoors', label: '户外' }, { id: 'window', label: '窗外' }] as const
+const SLANTS: readonly { id: Slant; label: string }[] = [{ id: 'mixed', label: '混合' }, { id: 'level', label: '从左到右' }, { id: 'diagonal', label: '斜向' }]
 
 type Where = 'all' | 'in' | 'out'
 const WHERE: readonly { id: Where; label: string }[] = [{ id: 'all', label: '整张照片' }, { id: 'in', label: '我涂抹的地方' }, { id: 'out', label: '涂抹以外' }]
@@ -112,10 +113,11 @@ function DrawnEffects({ tabs, ...props }: ToolProps & { tabs: React.ReactNode })
   const [keep, setKeep] = useState(true)
   const [depth, setDepth] = useState<Depth>('around')
   const [seen, setSeen] = useState<(typeof SKIES)[number]['id']>('outdoors')
+  const [slant, setSlant] = useState<Slant>('mixed')
   const [dose, setDose] = useState(DOSE)
   const picked = MAGIC_IDEAS.find(({ label }) => label === idea)
   const soft = Boolean(picked?.soft), behind = soft ? (picked?.fixed ?? depth) === 'behind' : keep
-  const say = (alone: boolean) => [alone ? picked?.here : picked?.soft?.({ ...dose, indoors: seen === 'window' }, behind) ?? picked?.words, words.trim()].filter(Boolean).join(', ')
+  const say = (alone: boolean) => [alone ? picked?.here : picked?.soft?.({ ...dose, indoors: seen === 'window', slant }, behind) ?? picked?.words, words.trim()].filter(Boolean).join(', ')
   const text = say(false)
   const apply = (all: boolean) => {
     const area = where === 'in' ? pad.read() : null
@@ -133,6 +135,7 @@ function DrawnEffects({ tabs, ...props }: ToolProps & { tabs: React.ReactNode })
     <div className="mt-3 space-y-3">
       {!picked?.fixed && <Tabs label={t('位置')} options={DEPTHS} value={depth} onPick={setDepth} />}
       {picked?.sky && where === 'all' && <Tabs label={t('天空在哪里')} options={SKIES} value={seen} onPick={setSeen} />}
+      {picked?.slanted && where === 'all' && <Tabs label={t('方向')} options={SLANTS} value={slant} onPick={setSlant} />}
       {where === 'all' && (
         <div className="space-y-1.5">
           {([['amount', '数量'], ['size', '大小']] as const).filter(([key]) => key === 'amount' || picked?.sized !== false).map(([key, label]) => <Percent key={key} label={t(label)} value={dose[key]} min={1} max={DOSES} unit={` / ${DOSES}`} reset={DOSE[key]} onChange={(value) => setDose({ ...dose, [key]: value })} />)}

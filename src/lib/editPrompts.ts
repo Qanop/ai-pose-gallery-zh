@@ -20,7 +20,7 @@ export function fixPrompt(kind: Exclude<FixKind, 'back'>, words: string, brushed
   return `Change only this in image 1: ${say}.\n${REST} ${DRESSED} ${FITS}\n${END}`
 }
 
-export interface Idea { label: string; words: string; /** The effect alone, for a painted place. */ here?: string; /** Lies in front of the person at the lower edge. */ front?: boolean; /** A gentle effect: how much, how large, and whether it lies only behind the person. */ soft?: (dose: Dose, behind: boolean) => string; /** How much of the drawing is laid over the photo at every amount, where words do not make it thin enough. */ veil?: readonly number[]; /** It has only this one position. */ fixed?: Depth; /** False when the size means nothing. */ sized?: false; /** Outdoors or through a window makes a difference. */ sky?: true; /** Something becomes different, or the photo becomes an artwork, instead of only a thing added. */ kind?: SoftKind }
+export interface Idea { label: string; words: string; /** The effect alone, for a painted place. */ here?: string; /** Lies in front of the person at the lower edge. */ front?: boolean; /** A gentle effect: how much, how large, and whether it lies only behind the person. */ soft?: (dose: Dose, behind: boolean) => string; /** How much of the drawing is laid over the photo at every amount, where words do not make it thin enough. */ veil?: readonly number[]; /** It has only this one position. */ fixed?: Depth; /** False when the size means nothing. */ sized?: false; /** Outdoors or through a window makes a difference. */ sky?: true; /** It can lie level or diagonal. */ slanted?: true; /** Something becomes different, or the photo becomes an artwork, instead of only a thing added. */ kind?: SoftKind }
 export type Depth = 'around' | 'behind'
 export type SoftKind = 'add' | 'change' | 'art'
 
@@ -34,7 +34,8 @@ export const REPAIR_IDEAS: Idea[] = [
 ]
 
 /** From 1, hardly any and tiny, to 5. The model does not count, but it follows these words in this order. */
-export interface Dose { amount: number; size: number; /** The sky is seen from a room through a window. The word window would draw one outdoors, and without it the walls would go. */ indoors?: boolean }
+export interface Dose { amount: number; size: number; /** The sky is seen from a room through a window. The word window would draw one outdoors, and without it the walls would go. */ indoors?: boolean; slant?: Slant }
+export type Slant = 'mixed' | 'level' | 'diagonal'
 export const DOSE: Dose = { amount: 2, size: 2 }
 export const DOSES = 5
 const at = (list: readonly string[], step: number) => list[Math.min(DOSES, Math.max(1, Math.round(step))) - 1]
@@ -140,10 +141,18 @@ const sky = (label: string, here: string, words: (dose: Dose) => string, more: P
   label, words: here, here, kind: 'change', fixed: 'behind', sky: true,
   soft: (dose) => `the ${dose.indoors ? 'sky, also where it is seen through a window,' : 'visible sky'} becomes ${words(dose)}. What stands before the sky stays as it is`, ...more,
 })
+/** Wind, strokes, streaks and several cirrus clouds fan out from the person like the trails of planes. Smudges do not. */
+const wisps = ({ amount, size, slant = 'mixed' }: Dose) => {
+  const large = at(SIZES, size), rest = 'and the rest of the sky is empty'
+  if (amount < 2) return slant === 'mixed' ? `one single ${large} feathery cirrus cloud on one side, ${rest}`
+    : `one single ${large} soft smudge of thin white cloud, blurred ${slant === 'level' ? 'from left to right' : 'diagonally'}. It covers only a part of the sky, its ends fade out, ${rest}`
+  const way = { mixed: 'scattered irregularly at different heights, most lying level and one or two tilted', level: 'at different heights, all lying flat and level like the horizon', diagonal: 'short and irregular like pulled cotton, scattered at different heights, each one tilted upwards to the right' }[slant]
+  return `${at(['', 'two', 'a few', 'several', 'many'], amount)} separate ${large} soft smudges of thin hazy white cloud, ${way}. Their ends fade out${amount < 5 ? `, ${rest}` : ''}`
+}
 const DAY = 'and the place has fresh sunny daylight'
 const SKY_IDEAS: Idea[] = [
   sky('晴朗蓝天', 'a clear blue sky', ({ amount }) => `a clear ${at(['very pale', 'light', 'fresh', 'deep', 'very deep saturated'], amount)} blue sky without any cloud, ${DAY}`, { sized: false }),
-  sky('丝状薄云', 'a blue sky with thin smeared white clouds', ({ amount, size }) => `a clear blue sky with ${at(CLOUDS, amount)} ${at(SIZES, size)} thin white wisps of cloud, smudged by the wind like soft brush strokes, ${DAY}`),
+  sky('丝状薄云', 'a blue sky with a thin smeared white cloud', (dose) => `a clear blue sky with ${wisps(dose)}, ${DAY}`, { slanted: true }),
   sky('蓬松白云', 'a blue sky with fluffy white clouds', ({ amount, size }) => `a clear blue sky with ${at(CLOUDS, amount)} ${at(SIZES, size)} fluffy white clouds, ${DAY}`),
   sky('日落天空', 'a sunset sky in pink, orange and violet', ({ amount, size }) => `a ${at(['very pale', 'pale', 'soft', 'glowing', 'very intense glowing'], amount)} sunset sky in pink, orange and violet with ${at(SIZES, size)} clouds, and the place and the person have soft warm evening light. The face is well lit`, { fixed: 'around' }),
   sky('星空', 'a night sky with stars', ({ amount, size }) => `a deep blue night sky with ${at(FINE, amount)} ${at(SIZES, size)} bright stars, and the place lies in soft blue night light. A softbox lights the person, so the face, the skin and the clothes are bright with their full natural colors`),
@@ -166,10 +175,6 @@ const STYLE_IDEAS: Idea[] = [
   {
     label: '动感背景', words: 'motion blur', here: 'horizontal streaks of motion blur', kind: 'change', fixed: 'behind', sized: false,
     soft: ({ amount }) => `the background keeps its things and colors but is smeared by ${at(['a hint of', 'a little', 'clear', 'strong', 'extreme'], amount)} horizontal motion blur, as when a fast movement is followed. The person is sharp`,
-  },
-  {
-    label: '颜料涂抹', words: 'smudges of paint', here: 'loose smudges of pastel watercolor paint', kind: 'art', fixed: 'behind',
-    soft: ({ amount, size }) => `${at(MANY, amount)} ${at(SIZES, size)} loose smudges and splashes of pastel pink, blue and violet watercolor paint on the picture around the person. The person stays a real photo`,
   },
   {
     label: '手绘涂鸦', words: 'doodles', here: 'hand-drawn white and pink stars and hearts', kind: 'art', fixed: 'behind',
