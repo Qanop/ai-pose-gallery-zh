@@ -251,3 +251,7 @@ No other people, no new objects. One realistic photo, sharp up to all edges. No 
 
 export const SHARPEN_PROMPT = `Image 1 is an enlarged, soft photo. Make it sharp and detailed as if it was taken with a longer lens: natural skin, hair, fabric and surfaces.
 Everything stays exactly the same: same framing, people, faces, pose, clothes, objects, colors and light. ${DRESSED}\n${END}`
+
+/** A second pass over a finished photo. Soft light and mist count as blur for the model, so effects come after it. */
+export const DETAIL_PROMPT = `Repair this photo: remove the blur, make the eyes, face and hands sharp and correct, add fine detail to hair, fabric and materials. The skin is clean and natural.
+The person, the pose, the clothes, the framing, the colors and the background stay exactly the same. ${DRESSED}\n${END}`

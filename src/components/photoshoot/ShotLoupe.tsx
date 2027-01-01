@@ -1,15 +1,17 @@
 import { useNavigate } from '@tanstack/react-router'
-import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, Columns2Icon, DownloadIcon, ImageUpscaleIcon, LoaderCircleIcon, Maximize2Icon, StarIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react'
+import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, Columns2Icon, DownloadIcon, ImageUpscaleIcon, LoaderCircleIcon, Maximize2Icon, SparklesIcon, StarIcon, Trash2Icon, WandSparklesIcon } from 'lucide-react'
 import { type ReactNode, useEffect, useEffectEvent, useRef, useState } from 'react'
 import type { OpenZoom } from '@/components/common/useImageZoom'
 import { isTyping } from '@/components/editor/keys'
 import { Button } from '@/components/ui/button'
 import { characterName, costumeName, getLang, t } from '@/i18n'
 import { toast } from '@/lib/notifications'
-import { type Shot, toggleFavorite } from '@/lib/photoshoot'
+import { canRepair, type Shot, toggleFavorite } from '@/lib/photoshoot'
 import { shownPose, referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
 import { updatePhotoshoot, useShotImage } from '@/store/photoshootStore'
+import { repairShot, useRepairs } from '@/store/repairStore'
+import { useSpaceModel } from '@/store/spaceWork'
 import { useStudio } from '@/store/studioStore'
 import type { PoseItem } from '@/types/gallery'
 
@@ -52,6 +54,17 @@ export function ShotLoupe({ shot, shots, at, name, pose, earlier, idle, onShow, 
   const { url, extension } = useShotImage(shot.id)
   const [comparing, setComparing] = useState(false)
   const [sending, setSending] = useState(false)
+  const repairable = useSpaceModel(apiConfig, 'swap')
+  const repairing = useRepairs().ids.includes(shot.id)
+  const shown = useRef('')
+  useEffect(() => { shown.current = shot.id; return () => { shown.current = '' } }, [shot.id])
+  const repair = async () => {
+    const id = await repairShot(apiConfig, shot)
+    if (!id) return
+    toast.success(t('已修复细节，原图保留'))
+    // Whoever waited for it wants to see it.
+    if (shown.current === shot.id) onShow(id)
+  }
   const both = comparing && earlier !== undefined
   const go = (by: number) => onShow(shots[(at + by + shots.length) % shots.length].id)
   const star = () => void updatePhotoshoot((state) => toggleFavorite(state, shot.id))
@@ -95,6 +108,7 @@ export function ShotLoupe({ shot, shots, at, name, pose, earlier, idle, onShow, 
           <figure className="relative flex min-h-0 min-w-0 items-center justify-center">
             {url && <button type="button" aria-label={t('放大：{name}', { name })} onClick={() => onZoom(url)} className="flex h-full max-w-full cursor-zoom-in items-center justify-center outline-none focus-visible:ring-3 focus-visible:ring-ring"><img src={url} alt={name} draggable={false} className="max-h-full max-w-full rounded-lg object-contain" /></button>}
             {both && <figcaption className="absolute top-2 left-2 rounded-full bg-black/70 px-2.5 py-1 text-xs font-medium text-white">{shotTime(shot)}</figcaption>}
+            {repairing && <span role="status" className="absolute bottom-3 flex items-center gap-2 rounded-full bg-black/75 px-3.5 py-2 text-sm font-medium text-white"><LoaderCircleIcon className="size-4 animate-spin text-primary motion-reduce:animate-none" />{t('正在修复细节…')}</span>}
           </figure>
         </div>
         {shots.length > 1 && [-1, 1].map((by) => (
@@ -109,6 +123,7 @@ export function ShotLoupe({ shot, shots, at, name, pose, earlier, idle, onShow, 
         {earlier && <Tool label={both ? t('结束对比') : earlier.id === shot.fixOf ? t('与原图对比') : t('与上一张对比')} pressed={both} onClick={() => setComparing(!comparing)}><Columns2Icon /></Tool>}
         <Tool label={t('全屏')} disabled={!url} onClick={() => onZoom(url)}><Maximize2Icon /></Tool>
         <Button variant="ghost" className="min-h-10 rounded-full px-2.5 @3xl:px-4" disabled={!onFix} onClick={onFix}><WandSparklesIcon />{t('修正')}</Button>
+        <Button variant="ghost" className="min-h-10 rounded-full px-2.5 @3xl:px-4" disabled={!repairable || repairing || !canRepair(shots, shot)} title={!repairable ? t('需要 ComfyUI 与 FLUX.2 klein。') : canRepair(shots, shot) ? t('整张照片重绘一遍，更大更清晰，人物与颜色不变。特效请在之后添加。') : t('这张已经修复过')} onClick={() => void repair()}><SparklesIcon />{t('修复细节')}</Button>
         <Button variant="ghost" className="min-h-10 rounded-full px-2.5 @3xl:px-4" disabled={!url || sending} onClick={() => void edit()}>{sending ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <ImageUpscaleIcon />}{t('在编辑台打开')}</Button>
         <Button variant="ghost" size="icon" className="size-10 rounded-full max-sm:w-9" asChild><a href={url || undefined} download={`photoshoot-${shot.id}.${extension}`} aria-label={t('下载')} title={t('下载')}><DownloadIcon /></a></Button>
         <Tool label={t('删除成片：{name}', { name })} onClick={onDelete}><Trash2Icon /></Tool>

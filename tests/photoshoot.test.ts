@@ -4,7 +4,7 @@ import { test } from 'node:test'
 import { GenerationBatch, type BatchProgress, type GenerationOutcome } from '../src/lib/generationBatch'
 import {
   activeSet, addPoses, burstBlockers, burstJobs, createSet, customPose, depthJob, EMPTY_PHOTOSHOOT, movePose, photoAspect,
-  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, removeShots, setAllDepth, setAllViews, type Shot, shotJob, markSeen, earlierShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt, ownPrompt,
+  type PosePhoto, PROPOSAL_FOCUS, patchSet, proposalConfig, proposalJobs, removeSet, removeShots, setAllDepth, setAllViews, type Shot, shotJob, markSeen, canRepair, earlierShot, repairedShot, shotFileNames, toggleFavorite, promptStillFits, groupLight, groupShotPrompt, ownPrompt,
 } from '../src/lib/photoshoot'
 import { poseHasDepth, poseImagePath, poseThumbPath, recipeBackup } from '../src/lib/recipeImages'
 import { workflowIdentity } from '../src/lib/comfyWorkflowParameters'
@@ -1027,4 +1027,15 @@ test('a light setup goes into every prompt of the group and leaves with it', () 
   assert.match(window, /keeps its walls, ground, objects and camera, but has a new light, the same as on the person\. Light: /)
   assert.doesNotMatch(relit, /studio background/)
   assert.match(groupShotPrompt(recipe, withKey('gemini'), set, pose('a')), /布光：柔和的自然窗光从画面左侧前方照来.*。人物与场景都以此布光为准。/)
+})
+
+test('a repaired shot belongs to its original, and neither is repaired twice', () => {
+  const shot = { id: 'a', setId: 's', poseId: 'p', poseName: 'Pose', createdAt: 1, provider: 'comfyui', model: 'm', prompt: 'x', favorite: true, fixOf: 'older' } as Shot
+  const sharp = repairedShot(shot, 'b', 2)
+  assert.deepEqual([sharp.id, sharp.poseId, sharp.fixOf, sharp.favorite, sharp.isNew], ['b', 'p', 'a', true, true])
+  assert.equal(canRepair([shot], shot), true)
+  assert.equal(canRepair([sharp, shot], shot), false)
+  assert.equal(canRepair([sharp, shot], sharp), false)
+  // Comparing shows the photo it was made from.
+  assert.equal(earlierShot([sharp, shot], sharp), shot)
 })

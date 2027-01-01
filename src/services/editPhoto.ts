@@ -1,5 +1,5 @@
 // The tools of the photo editor that need ComfyUI, and those that work with every pixel of the photo.
-import { anglePrompt, COVER, blendPrompt, emptyPrompt, EXTEND_PROMPT, fixPrompt, type FixKind, magicPrompt, OBJECT_SCREEN, placedMagicPrompt, posePrompt, settlePrompt, SHARPEN_PROMPT, type SoftKind, softPrompt } from '@/lib/editPrompts'
+import { anglePrompt, COVER, blendPrompt, DETAIL_PROMPT, emptyPrompt, EXTEND_PROMPT, fixPrompt, type FixKind, magicPrompt, OBJECT_SCREEN, placedMagicPrompt, posePrompt, settlePrompt, SHARPEN_PROMPT, type SoftKind, softPrompt } from '@/lib/editPrompts'
 import { blendMasked, type Box, cutBox, followColors, maskIn, partBox, pastePart, softBorder } from '@/lib/editPicture'
 import { coverOf, type Depths, enclosed, type Ground, type Home, homeOf, readGround } from '@/lib/moveObject'
 import { surfaceWorkflow } from '@/lib/lightSetup'
@@ -242,4 +242,16 @@ export async function changeAngle(config: ApiConfig, url: string, scene: PhotoSc
   const blob = await reframe(config, url, frame), scale = SENT / Math.max(frame.width, frame.height)
   if (!detail || Math.max(frame.width, frame.height) >= SHARP) return blob
   return drawnFrom(config, await read(blob, Math.round(frame.width * scale), Math.round(frame.height * scale)), SHARPEN_PROMPT)
+}
+
+/** Larger than a usual shot, and it still fits into 6 GB of graphics memory. */
+const DETAIL_MEGAPIXELS = 1.8
+/** The whole photo once more, larger and sharper. */
+export async function addDetail(config: ApiConfig, url: string): Promise<Blob> {
+  const photo = await pixels(url)
+  const drawn = await read(await edit(config, photo, DETAIL_PROMPT, false, DETAIL_MEGAPIXELS))
+  // A photo that was larger keeps its size.
+  const { width, height } = photo.width > drawn.width ? photo : drawn
+  const [sharp, before] = await Promise.all([drawn, photo].map((picture) => (picture.width === width && picture.height === height ? picture : sized(picture, width, height))))
+  return toPhoto(followColors(sharp, before, new Uint8Array(width * height).fill(1)))
 }

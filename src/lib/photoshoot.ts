@@ -71,6 +71,8 @@ export interface Shot {
   favorite?: boolean
   /** The shot this one was made to fix. */
   fixOf?: string
+  /** Went through the second pass that sharpens details. */
+  repaired?: boolean
 }
 
 /** The outfit or character card a shot was made with. The name is kept, because the item can be deleted later. */
@@ -269,6 +271,12 @@ export function earlierShot(shots: Shot[], shot: Shot): Shot | undefined {
   return shots.find((item) => item.id === shot.fixOf)
     ?? shots.filter((item) => item.poseId === shot.poseId && item.createdAt < shot.createdAt).sort((a, b) => b.createdAt - a.createdAt)[0]
 }
+
+/** A second repair on top of the first only makes skin and fabric hard. */
+export const canRepair = (shots: Shot[], shot: Shot): boolean => !shot.repaired && !shots.some((item) => item.repaired && item.fixOf === shot.id)
+
+/** The sharper version of a shot; it stays a favorite and belongs to the same pose. */
+export const repairedShot = (shot: Shot, id: string, createdAt: number): Shot => ({ ...shot, id, createdAt, fixOf: shot.id, repaired: true, isNew: true })
 
 /** Names that sort like the gallery and work on every system. */
 export function shotFileNames(names: string[], extensions: string[]): string[] {

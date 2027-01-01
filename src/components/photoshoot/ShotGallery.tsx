@@ -1,4 +1,4 @@
-import { CheckIcon, DownloadIcon, LoaderCircleIcon, PersonStandingIcon, PlusIcon, ScanLineIcon, SquareCheckIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
+import { CheckIcon, DownloadIcon, LoaderCircleIcon, PersonStandingIcon, PlusIcon, ScanLineIcon, SparklesIcon, SquareCheckIcon, StarIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { Link } from '@tanstack/react-router'
 import { type ReactNode, useEffect, useRef, useState } from 'react'
 import { SizeSlider } from '@/components/common/SizeSlider'
@@ -7,10 +7,12 @@ import { useSheetSize } from '@/components/common/useSheetSize'
 import { Button } from '@/components/ui/button'
 import { poseName, t } from '@/i18n'
 import { toast } from '@/lib/notifications'
-import { earlierShot, markSeen, type PoseSet, type Shot, toggleFavorite } from '@/lib/photoshoot'
+import { canRepair, earlierShot, markSeen, type PoseSet, type Shot, toggleFavorite } from '@/lib/photoshoot'
 import { shownPose, referenceImageUrl } from '@/lib/recipeImages'
 import { cn } from '@/lib/utils'
 import { deleteShots, downloadShots, newSet, updatePhotoshoot, useShotImage } from '@/store/photoshootStore'
+import { repairShot, stopRepairs, useRepairs } from '@/store/repairStore'
+import { useSpaceModel } from '@/store/spaceWork'
 import { useStudio } from '@/store/studioStore'
 import type { PoseItem } from '@/types/gallery'
 import { FixShotDialog } from './FixShotDialog'
@@ -47,7 +49,10 @@ export function ShotGallery({ set, poses, shots, canShoot, start, follow, poseId
   const [filter, setFilter] = useState(false)
   const [packing, setPacking] = useState(false)
   const sheet = useSheetSize('pose_atlas_sheet_size_v1', { min: 6, max: 18, usual: 10 })
-  /** Shots chosen for deletion; null while not selecting. Another group starts without a selection. */
+  const { apiConfig } = useStudio()
+  const repairable = useSpaceModel(apiConfig, 'swap')
+  const repairs = useRepairs()
+  /** Shots chosen for repair or deletion; null while not selecting. Another group starts without a selection. */
   const [selection, setSelection] = useState<{ setId: string; ids: string[] } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => { if (follow) showTile(root.current) }, [follow])
@@ -71,7 +76,7 @@ export function ShotGallery({ set, poses, shots, canShoot, start, follow, poseId
     onView(id)
     if (id) void updatePhotoshoot((state) => markSeen(state, set.id, [id]))
   }
-  const card = (shot: Shot) => <ShotTile key={shot.id} shot={shot} name={nameOf(shot)} onOpen={() => view(shot.id)} picked={picked?.includes(shot.id)} onPick={() => picked && setPicked(picked.includes(shot.id) ? picked.filter((id) => id !== shot.id) : [...picked, shot.id])} />
+  const card = (shot: Shot) => <ShotTile key={shot.id} shot={shot} repair={repairs.ids[0] === shot.id ? 'active' : repairs.ids.includes(shot.id) ? 'queued' : undefined} name={nameOf(shot)} onOpen={() => view(shot.id)} picked={picked?.includes(shot.id)} onPick={() => picked && setPicked(picked.includes(shot.id) ? picked.filter((id) => id !== shot.id) : [...picked, shot.id])} />
   const viewing = sorted.findIndex((shot) => shot.id === viewingId)
   const download = async () => {
     setPacking(true)
@@ -86,6 +91,11 @@ export function ShotGallery({ set, poses, shots, canShoot, start, follow, poseId
   // Only what is on screen counts: a shot hidden by a filter is never deleted.
   const chosen = picked ? sorted.filter((shot) => picked.includes(shot.id)) : []
   const allChosen = chosen.length === sorted.length
+  const dull = chosen.filter((shot) => canRepair(shots, shot) && !repairs.ids.includes(shot.id))
+  const repairChosen = () => {
+    for (const shot of dull) void repairShot(apiConfig, shot)
+    setPicked(null)
+  }
   const deleteChosen = async () => {
     const n = chosen.length
     const starred = chosen.filter((shot) => shot.favorite).length
@@ -133,9 +143,10 @@ export function ShotGallery({ set, poses, shots, canShoot, start, follow, poseId
       {(shots.length > 0 || only) && (
         <div className="flex min-h-11 min-w-0 flex-wrap items-center gap-1.5 pb-2.5">
           {picked ? (
-            <div role="toolbar" aria-label={t('批量删除成片')} className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
-              <span role="status" className="min-w-0 flex-1 pl-2 text-sm font-medium tabular-nums">{chosen.length ? t('已选 {n} 张', { n: chosen.length }) : t('点选要删除的成片')}</span>
+            <div role="toolbar" aria-label={t('批量处理成片')} className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+              <span role="status" className="min-w-0 flex-1 pl-2 text-sm font-medium tabular-nums">{chosen.length ? t('已选 {n} 张', { n: chosen.length }) : t('点选要修复或删除的成片')}</span>
               <Button autoFocus variant="ghost" className="min-h-10 bg-background" onClick={() => setPicked(allChosen ? [] : sorted.map((shot) => shot.id))}>{allChosen ? t('取消全选') : t('全选（{n}）', { n: sorted.length })}</Button>
+              <Button variant="ghost" className="min-h-10 bg-background" disabled={!repairable || !dull.length} title={!repairable ? t('需要 ComfyUI 与 FLUX.2 klein。') : chosen.length && !dull.length ? t('选中的都已经修复过') : t('整张照片重绘一遍，更大更清晰，人物与颜色不变。特效请在之后添加。')} onClick={repairChosen}><SparklesIcon />{dull.length ? t('修复细节（{n}）', { n: dull.length }) : t('修复细节')}</Button>
               <Button variant="destructive" className="min-h-10" disabled={!chosen.length} onClick={() => void deleteChosen()}><Trash2Icon />{t('删除')}</Button>
               <Button variant="ghost" className="min-h-10" onClick={() => setPicked(null)}>{t('取消')}</Button>
             </div>
@@ -157,6 +168,13 @@ export function ShotGallery({ set, poses, shots, canShoot, start, follow, poseId
               <Button variant="ghost" size="icon" className="size-10" disabled={packing || !sorted.length} aria-label={onlyFavorites ? t('下载收藏（{n}）', { n: favorites }) : t('全部下载（{n}）', { n: sorted.length })} title={onlyFavorites ? t('下载收藏（{n}）', { n: favorites }) : t('全部下载（{n}）', { n: sorted.length })} onClick={() => void download()}>{packing ? <LoaderCircleIcon className="animate-spin motion-reduce:animate-none" /> : <DownloadIcon />}</Button>
             </>
           )}
+        </div>
+      )}
+      {repairs.ids.length > 0 && (
+        <div className="mb-2.5 flex min-h-11 items-center gap-2.5 rounded-xl bg-background py-1 pr-1 pl-3.5 text-sm">
+          <LoaderCircleIcon className="size-4 shrink-0 animate-spin text-primary motion-reduce:animate-none" />
+          <span role="status" className="min-w-0 flex-1 tabular-nums">{t('正在修复细节：第 {n} / {total} 张', { n: repairs.done + 1, total: repairs.done + repairs.ids.length })}</span>
+          <Button variant="ghost" className="min-h-9" onClick={stopRepairs}>{t('停止')}</Button>
         </div>
       )}
       {poses.length === 0 && !shots.length && !waiting ? (
@@ -222,7 +240,7 @@ function PendingTile({ pose, state }: { pose: PoseItem; state: JobState }) {
 }
 
 /** While selecting (`picked` is set), a click on the image chooses it. */
-function ShotTile({ shot, name, onOpen, picked, onPick }: { shot: Shot; name: string; onOpen: () => void; picked?: boolean; onPick: () => void }) {
+function ShotTile({ shot, name, repair, onOpen, picked, onPick }: { shot: Shot; name: string; repair?: 'active' | 'queued'; onOpen: () => void; picked?: boolean; onPick: () => void }) {
   const tile = useRef<HTMLDivElement>(null)
   // A long session has hundreds of shots, so only those near the visible part are loaded.
   const [near, setNear] = useState(false)
@@ -239,8 +257,10 @@ function ShotTile({ shot, name, onOpen, picked, onPick }: { shot: Shot; name: st
       <button type="button" aria-label={selecting ? t('选择成片：{name}', { name }) : t('打开：{name}', { name })} title={name} aria-pressed={picked} onClick={selecting ? onPick : onOpen} className={cn(frame, 'bg-background outline-none focus-visible:ring-3 focus-visible:ring-ring')}>
         {near && <TileImage id={shot.id} name={name} dim={selecting && !picked} />}
         <span className={cn('absolute inset-0 rounded-xl ring-inset transition', picked ? 'ring-4 ring-primary' : 'group-hover:ring-2 group-hover:ring-white/50')} />
+        {repair && !selecting && <span role="status" className="absolute inset-x-0 top-1/2 mx-auto flex w-max -translate-y-1/2 items-center gap-1.5 rounded-full bg-black/75 px-3 py-1.5 text-xs font-medium text-white">{repair === 'active' ? <><LoaderCircleIcon className="size-4 animate-spin text-primary motion-reduce:animate-none" />{t('正在修复细节…')}</> : t('排队中')}</span>}
         <span className="absolute inset-x-0 bottom-0 truncate bg-linear-to-t from-black/75 to-transparent px-2.5 pt-8 pb-2 text-left text-xs font-medium text-white opacity-0 transition group-focus-within:opacity-100 group-hover:opacity-100">{name}</span>
       </button>
+      {shot.repaired && !selecting && <SparklesIcon aria-label={t('已修复细节')} className="pointer-events-none absolute right-2 bottom-2 size-4.5 text-white drop-shadow-[0_1px_2px_black]" />}
       {shot.isNew && !selecting && <span className="pointer-events-none absolute top-2 left-2 rounded-full bg-primary px-2 py-0.5 text-xs font-semibold text-primary-foreground">{t('新成片')}</span>}
       {selecting ? (
         <span aria-hidden className={cn('pointer-events-none absolute top-2 right-2 flex size-8 items-center justify-center rounded-full border-2 border-white shadow', picked ? 'bg-primary text-primary-foreground' : 'bg-black/40')}>{picked && <CheckIcon className="size-5" />}</span>

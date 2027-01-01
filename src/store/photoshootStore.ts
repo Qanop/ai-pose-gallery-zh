@@ -3,7 +3,7 @@ import { idbDelete, idbRead, idbWrite } from '@/lib/idbStorage'
 import { toast } from '@/lib/notifications'
 import {
   activeSet, addPoses, createSet, EMPTY_PHOTOSHOOT, type JobTarget, patchPose, patchSet, type PhotoshootState, type PosePhoto,
-  removePose, removeSet, removeShots, type SceneItem, type SetLight, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
+  removePose, removeSet, repairedShot, removeShots, type SceneItem, type SetLight, type Shot, shotFileNames, shotImageKey, type SourcePhoto,
 } from '@/lib/photoshoot'
 import type { ScenePhoto } from '@/lib/sceneExtract'
 import { addAngleOption, type Angle, anglePoseId, type MyPose, replacePoseImage } from '@/lib/poseAngles'
@@ -150,9 +150,29 @@ export async function deliverJobResult(target: JobTarget, result: { imageUrl: st
     id: crypto.randomUUID(), setId: target.setId, poseId: target.poseId, poseName: pose?.姿势名称 ?? '', createdAt: Date.now(),
     provider: result.provider, model: result.model, prompt: target.prompt ?? result.prompt, family: target.family, look: target.look, place: target.place, fixOf: target.fixOf, isNew: true,
   }
-  // Image first: a shot in the list must always have its image.
-  await idbWrite(shotImageKey(shot.id), await (await fetch(result.imageUrl)).blob())
+  await addShot(shot, await (await fetch(result.imageUrl)).blob())
+}
+
+/** Image first: a shot in the list must always have its image. */
+async function addShot(shot: Shot, image: Blob) {
+  await idbWrite(shotImageKey(shot.id), image)
   await photoshoot.update((state) => ({ ...state, shots: [shot, ...state.shots] }))
+}
+
+/** '' when the old shot was deleted in the meantime. */
+export async function saveRepairedShot({ id }: Shot, image: Blob): Promise<string> {
+  const now = photoshoot.get().shots.find((shot) => shot.id === id)
+  if (!now) return ''
+  const shot = repairedShot(now, crypto.randomUUID(), Date.now())
+  await addShot(shot, image)
+  return shot.id
+}
+
+/** An object URL; whoever asks for it also gives it back. */
+export async function readShotImage(id: string): Promise<string> {
+  const blob = await idbRead<Blob>(shotImageKey(id))
+  if (!blob) throw new Error(t('图片读取失败'))
+  return URL.createObjectURL(blob)
 }
 
 const extensionOf = (blob: Blob) => blob.type.split('/')[1]?.replace('jpeg', 'jpg') || 'png'

@@ -22,8 +22,8 @@ const SENT = 1600
 
 export const KLEIN = JSON.stringify(FLUX2_KLEIN_SINGLE_IMAGE.workflow)
 
-/** One picture and one instruction in, one picture out. `styled` uses the LoRAs and the text encoder that were chosen for this model. */
-export async function edit(config: ApiConfig, picture: Pixels, prompt: string, styled = false): Promise<Blob> {
+/** One picture and one instruction in, one picture out. `styled` uses the LoRAs and the text encoder that were chosen for this model. `megapixels` is the size it is drawn in. */
+export async function edit(config: ApiConfig, picture: Pixels, prompt: string, styled = false, megapixels?: number): Promise<Blob> {
   const image = await uploadToComfy(config, toUrl(picture), 'studio_swap')
   const loras = styled ? lorasFor(KLEIN, config.comfyuiParams.loras) : []
   const { defaults } = FLUX2_KLEIN_SINGLE_IMAGE
@@ -31,6 +31,7 @@ export async function edit(config: ApiConfig, picture: Pixels, prompt: string, s
   const workflow = JSON.parse(withEncoder(withLoras(KLEIN, loras), encoder))
   workflow[defaults.poseNodeId].inputs.image = image
   workflow[defaults.promptNodeId].inputs.text = withLoraWords(prompt, loras)
+  if (megapixels) workflow[`${defaults.poseNodeId}1`].inputs.megapixels = megapixels
   workflow['45'].inputs.noise_seed = Math.floor(Math.random() * 2 ** 48)
   const outputs = await runComfyWorkflow(config, workflow)
   const file = Object.values(outputs).flatMap((output) => output?.images ?? [])[0]
