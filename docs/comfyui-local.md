@@ -82,6 +82,7 @@ powershell -ExecutionPolicy Bypass -File .\download-lora.ps1 https://huggingface
 - 只列出同一系列、同一大小的文件：Qwen3 4B 与 Qwen3 8B 或 Qwen3-VL 不能互换。选择按模型文件分别保存。
 - 提交前把 `CLIPLoader` 换成对应的文件；GGUF 文件使用 `CLIPLoaderGGUF`。「导出 .json」包含这个选择。
 - 抠图、白模、换角度、深度图、服装与场景提取始终使用自带的编码器。
+- 实测 `qwen3-4b-abl-q4_0.gguf`（2.4 GB，相同种子，英文提示词）：画风、姿势与用时几乎相同，但较少遵守服装描述。同一姿势的 5 个种子中，自带编码器 5 次都画出胸甲，它只有 3 次。服装重要时请保留默认。
 
 ## 本地运行
 
